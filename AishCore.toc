@@ -2,7 +2,7 @@
 ## Title: AishCore
 ## Notes: Custom UI overlay - resource & health circles, spell effects, auras & procs
 ## Author: Aishuu
-## Version: 4.8.6
+## Version: 4.8.7
 ## IconTexture: Interface\AddOns\AishCore\Media\logo_icon
 ## X-Curse-Project-ID: 1689788
 ## SavedVariables: AishaddonDB AishUIAuraDB
@@ -78,6 +78,7 @@ Modules\CharacterArmory.lua
 Modules\AFKMode.lua
 Modules\TaxiMode.lua
 Modules\Chat.lua
+Modules\VersionCheck.lua
 Modules\BigCursor.lua
 Modules\MapReveal.lua
 Modules\MapQuests.lua
@@ -91,7 +92,7 @@ Modules\Fishing.lua
 Modules\MenuBar.lua
 Modules\ActionBars.lua
 Modules\AddonCompartment.lua
-Modules\MinimapNodes.lua
+# Modules\MinimapNodes.lua  (desactive : restrictions de Blizzard)
 Modules\EllesmereRaidGrowth.lua
 Modules\AishUISetup.lua
 Modules\MemDiag.lua

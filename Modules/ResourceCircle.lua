@@ -4518,7 +4518,20 @@ end
 
 -- Forever, chaman : charges du bouclier actif (Foudre / Eau), aura reconnue par son NOM localise (deduit des
 -- spellIDs de def.shieldNames, chaines = repli anglais). Noms resolus une seule fois. nil si aucun bouclier.
+-- Hors combat : resultat garde jusqu'au prochain UNIT_AURA du joueur (ResourceCircle._shieldAuraGen, cf.
+-- ShieldAuraEvent), 2 s au plus. Le ticker (0,1 s) relisait sinon tous les buffs a chaque passage : une table par
+-- buff, plusieurs Ko de garbage par appel.
 function ResourceCircle.ShieldCharges(def)
+  if InCombatLockdown() then def._memoAt = nil; return ResourceCircle.ShieldChargesRaw(def) end
+  local now, gen = GetTime(), ResourceCircle._shieldAuraGen or 0
+  if def._memoAt and def._memoGen == gen and now - def._memoAt < 2 then return def._memoN, def._memoRaw end
+  local n, raw = ResourceCircle.ShieldChargesRaw(def)
+  def._memoAt, def._memoGen, def._memoN, def._memoRaw = now, gen, n, raw
+  return n, raw
+end
+
+-- Lecture complete (champ du module : chunk a la limite des 200 locales)
+function ResourceCircle.ShieldChargesRaw(def)
   -- Nom pas encore charge par le client (sort de rune 408510 au login) : nouvel essai 5 s plus tard, sinon seul le
   -- repli anglais restait, introuvable sur un client FR
   if not def._names or (def._namesRetry and GetTime() >= def._namesRetry) then
@@ -4615,6 +4628,7 @@ end
 -- Forever, chaman : bouclier relance en combat. Le sort lance (spellID / nom lisibles) arme la capture ; la
 -- 1re aura ajoutee juste apres sur le joueur donne la nouvelle instance (identifiant jamais secret).
 function ResourceCircle.ShieldAuraEvent(_, event, unit, a1, a2)
+  if event == "UNIT_AURA" then ResourceCircle._shieldAuraGen = (ResourceCircle._shieldAuraGen or 0) + 1 end
   local def = secResDef
   if not (def and def.useShieldStacks and def._names) then return end
   if event == "UNIT_SPELLCAST_SUCCEEDED" then
@@ -5293,7 +5307,18 @@ function ResourceCircle.UpdateSecondaryResource()
   if previewMode then return end  -- ne pas écraser la valeur factice affichée par SetPreview
   -- Le texte secondaire doit partager la visibilité du cercle central : secResFrame est parenté à UIParent (pas à bar, pour ses animations de pop indépendantes), donc ne suit pas bar:Hide() automatiquement.
   if not bar:IsShown() then
-    if ResourceCircle._shieldContainer then ResourceCircle._shieldContainer:Hide() end
+    -- Charges du bouclier : bouton natif cree et style HORS combat meme cercle masque (cas du /reload), sinon il
+    -- naissait a l'entree du 1er combat, aura deja secrete : rien d'affiche avant le 2e combat. Conteneur garde
+    -- affiche (alpha 0 via _nativeWanted) : masque, il ne suit plus l'aura.
+    if secResDef and secResDef.useShieldStacks then
+      if not InCombatLockdown() then
+        ResourceCircle.ShieldCharges(secResDef)
+        ResourceCircle.EnsureShieldNative(secResDef)
+      end
+      ResourceCircle.SyncShieldNative(secResDef, false)
+    elseif ResourceCircle._shieldContainer then
+      ResourceCircle._shieldContainer:Hide()
+    end
     if _secResWasApplied or bar.secResText:IsShown() then
       SetSecResShown(false)
       if bar.secResFrame then bar.secResFrame:Hide() end

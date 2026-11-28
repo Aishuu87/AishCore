@@ -1,5 +1,6 @@
 -- UI/ChatPage.lua : page "Tchat" du GUI (logique : Modules/Chat.lua, notes : docs/CHAT.md).
--- Sections repliables (NewLayout) : texte, fond, animations, fondu, habillage, messages epures, onglets, couleurs.
+-- Sections repliables (NewLayout) : texte, fond, animations, fondu, habillage, saisie, onglets, messages epures,
+-- historique, discussions, couleurs.
 -- Les reglages de Blizzard (whispers en onglet, couleurs des canaux) sont des CVars / API natives :
 -- lus et ecrits directement, jamais copies dans le profil.
 local addonName, ns = ...
@@ -15,20 +16,18 @@ local function SetCVarValue(name, v)
   if C_CVar and C_CVar.SetCVar then C_CVar.SetCVar(name, v) elseif SetCVar then SetCVar(name, v) end
 end
 
--- Texte explicatif sur toute la largeur
-local function Note(container, text, W)
-  local f = CreateFrame("Frame", nil, container)
-  f:SetWidth(W)
-  local fs = f:CreateFontString(nil, "OVERLAY")
-  fs:SetFont(ns.Media.fontGui, 10)
-  fs:SetPoint("TOPLEFT", 2, 0)
-  fs:SetWidth(W - 4)
-  fs:SetJustifyH("LEFT")
-  fs:SetTextColor(Theme.textDim[1], Theme.textDim[2], Theme.textDim[3], 1)
-  fs:SetText(text)
-  f.text = fs
-  f:SetHeight(math.max(14, (fs:GetStringHeight() or 12) + 4))
-  return f
+-- Infobulle au survol d'un menu deroulant, d'un bouton couleur ou d'un bouton d'action (remarques de la page)
+local function Tip(w, text)
+  local target = w._btn or w._swatch or w
+  target:HookScript("OnEnter", function(self)
+    local title = (w.label and w.label:GetText()) or (w._lbl and w._lbl:GetText()) or ""
+    GameTooltip:SetOwner(self, "ANCHOR_CURSOR_RIGHT")
+    GameTooltip:SetText(title, 1, 1, 1)
+    GameTooltip:AddLine(text, 0.8, 0.8, 0.8, true)
+    GameTooltip:Show()
+  end)
+  target:HookScript("OnLeave", function() GameTooltip:Hide() end)
+  return w
 end
 
 -- Types de discussion proposes a la couleur (libelles de Blizzard)
@@ -188,7 +187,19 @@ function ns.BuildChatPage(container, W, NewLayout)
   local colBorder = Bind(SW.CreateColorButton(container, L["EXTRABARS_BG_BORDER_COLOR"], W2), "bgBorderColor", "color")
   local cbBgHover = Check(L["CHAT_BG_HOVER"], "bgHover", L["CHAT_BG_HOVER_TT"])
   ctx:AddRow(8, colBorder, cbBgHover)
-  ctx:Add(Note(container, L["CHAT_BG_NOTE"], W))
+  Tip(ddBg, L["CHAT_BG_NOTE"])
+  -- contour : panneau plein seulement ; douceur des bords : ombre par ligne seulement
+  local function ApplyBgStyle(v)
+    local style = v or (ns.GetCfg("chat") or {}).bgStyle or "shadow"
+    SW.SetGrayReason(slBorder, "chatBgStyle", style ~= "solid")
+    SW.SetGrayReason(colBorder, "chatBgStyle", style ~= "solid")
+    SW.SetGrayReason(slEdge, "chatBgStyle", style ~= "shadow")   -- douceur : ombre par ligne seulement
+  end
+  local bgChanged = ddBg.onChanged
+  ddBg.onChanged = function(v) bgChanged(v); ApplyBgStyle(v) end
+  local bgSet = ddBg.SetValue
+  ddBg.SetValue = function(self, v, ...) bgSet(self, v, ...); ApplyBgStyle(v) end
+  ApplyBgStyle()
 
   -- Animations -------------------------------------------------------------------------------------
   ctx:Spacer(6)
@@ -224,14 +235,14 @@ function ns.BuildChatPage(container, W, NewLayout)
   local ddTs = Bind(SW.CreateDropdown(container, L["CHAT_TIMESTAMP_FORMAT"], tsOpts, W2), "timestampFormat", "string")
   local cbTsHover = Check(L["CHAT_TIMESTAMP_HOVER"], "timestampHover", L["CHAT_TIMESTAMP_HOVER_TT"])
   ctx:AddRowCentered(8, ddTs, cbTsHover)
-  ctx:Depends(cbTs, { ddTs, cbTsHover })
+  local colTs = ctx:Add(Bind(SW.CreateColorButton(container, L["CHAT_TIMESTAMP_COLOR"], W2), "timestampColor", "color"))
+  ctx:Depends(cbTs, { ddTs, cbTsHover, colTs })
 
   -- Habillage --------------------------------------------------------------------------------------
   ctx:Spacer(6)
   ctx:Add(SW.CreateSectionHeader(container, L["CHAT_SEC_SKIN"], W))
   ctx:AddRow(8, Check(L["CHAT_HIDE_BUTTONS"], "hideButtons", L["CHAT_HIDE_BUTTONS_TT"]),
     Check(L["CHAT_HIDE_SCROLLBAR"], "hideScrollBar"))
-  ctx:Add(Check(L["CHAT_STYLE_EDITBOX"], "styleEditBox", nil, W))
   ctx:AddRow(8, Check(L["CHAT_COPY_BUTTON"], "copyButton", L["CHAT_COPY_BUTTON_TT"]),
     Check(L["CHAT_JUMP_BUTTON"], "jumpButton", L["CHAT_JUMP_BUTTON_TT"]))
   local colAccent = Bind(SW.CreateColorButton(container, L["CHAT_ACCENT"], W2), "accentColor", "color")
@@ -239,11 +250,58 @@ function ns.BuildChatPage(container, W, NewLayout)
   ctx:AddRowCentered(8, colAccent, cbAccentTheme)
   ctx:Depends(cbAccentTheme, { colAccent }, true)
 
+  -- Zone de saisie : position, fond (textures des Extra Barres), contour, fondu, curseur ------------------
+  ctx:Spacer(6)
+  ctx:Add(SW.CreateSectionHeader(container, L["CHAT_SEC_EDITBOX"], W))
+  local cbStyleEB = Check(L["CHAT_STYLE_EDITBOX"], "styleEditBox")
+  local ddEbPos = Bind(SW.CreateDropdown(container, L["CHAT_EB_POSITION"], {
+    { value = "bottom", text = L["CHAT_EB_POS_BOTTOM"] },
+    { value = "top",    text = L["CHAT_EB_POS_TOP"] },
+  }, W2), "ebPosition", "string")
+  ctx:AddRowCentered(8, cbStyleEB, ddEbPos)
+  local EBx = ns.Modules and ns.Modules.ExtraBars
+  local ebTexOpts = { { value = "none", text = L["CHAT_BG_NONE"] } }
+  for _, d in ipairs(EBx and EBx.BG_TEXTURES or {}) do
+    ebTexOpts[#ebTexOpts + 1] = { value = d.value, text = L["EXTRABARS_BG_TEX_" .. d.value:upper()] }
+  end
+  local ddEbBg = Bind(SW.CreateDropdown(container, L["CHAT_EB_BG"], ebTexOpts, W2), "ebBgTexture", "string")
+  local colEbBg = Bind(SW.CreateColorButton(container, L["CHAT_EB_BG_COLOR"], W2), "ebBgColor", "color")
+  ctx:AddRow(8, ddEbBg, colEbBg)
+  local slEbY = Slider(L["CHAT_EB_Y"], "ebY", -60, 60, 1, W3)
+  local slEbPad = Slider(L["CHAT_EB_BG_PAD"], "ebBgPad", 0, 16, 1, W3)
+  local slEbBorder = Slider(L["EXTRABARS_BG_BORDER_SIZE"], "ebBorderSize", 0, 4, 1, W3)
+  ctx:AddRow(8, slEbY, slEbPad, slEbBorder)
+  local colEbBorder = Bind(SW.CreateColorButton(container, L["EXTRABARS_BG_BORDER_COLOR"], W2), "ebBorderColor", "color")
+  local cbEbAccent = Check(L["CHAT_EB_BORDER_ACCENT"], "ebBorderAccent", L["CHAT_EB_BORDER_ACCENT_TT"])
+  ctx:AddRowCentered(8, colEbBorder, cbEbAccent)
+  local cbEbFade = Check(L["CHAT_EB_FADE"], "ebFade", L["CHAT_EB_FADE_TT"])
+  local slEbFade = Slider(L["CHAT_FADE_DURATION"], "ebFadeDuration", 0.05, 1, 0.05)
+  ctx:AddRowCentered(8, cbEbFade, slEbFade)
+  local cbCaret = ctx:Add(Check(L["CHAT_EB_CARET"], "ebCaret", L["CHAT_EB_CARET_TT"], W))
+  ctx:Depends(cbStyleEB, { ddEbBg, colEbBg, slEbPad, slEbBorder, colEbBorder, cbEbAccent, cbCaret })
+  ctx:Depends(cbEbFade, { slEbFade })
+
   -- Onglets (apparence, disposition) ----------------------------------------------------------------
   ctx:Spacer(6)
   ctx:Add(SW.CreateSectionHeader(container, L["CHAT_SEC_TABSTYLE"], W))
   local cbStyleTabs = Check(L["CHAT_STYLE_TABS"], "styleTabs", L["CHAT_STYLE_TABS_TT"])
   ctx:AddRow(8, cbStyleTabs, Check(L["CHAT_TABS_HOVER"], "tabsHover", L["CHAT_TABS_HOVER_TT"]))
+  ctx:AddRow(8, Check(L["CHAT_TAB_MUTE"], "tabMuteCustom", L["CHAT_TAB_MUTE_TT"]),
+    Check(L["CHAT_TAB_NO_ICONS"], "tabNoIcons", L["CHAT_TAB_NO_ICONS_TT"]))
+  local cbClose = ctx:Add(Check(L["CHAT_TAB_CLOSE"], "tabClose", L["CHAT_TAB_CLOSE_TT"], W))
+  local ddCloseMod = Bind(SW.CreateDropdown(container, L["CHAT_TAB_CLOSE_MOD"], {
+    { value = "NONE",  text = L["CHAT_MOD_NONE"] },
+    { value = "SHIFT", text = _G.SHIFT_KEY_TEXT or "Shift" },
+    { value = "ALT",   text = _G.ALT_KEY_TEXT or "Alt" },
+    { value = "CTRL",  text = _G.CTRL_KEY_TEXT or "Ctrl" },
+  }, W2), "tabCloseMod", "string")
+  local ddCloseBtn = Bind(SW.CreateDropdown(container, L["CHAT_TAB_CLOSE_BUTTON"], {
+    { value = "LeftButton",   text = L["CHAT_BTN_LEFT"] },
+    { value = "RightButton",  text = L["CHAT_BTN_RIGHT"] },
+    { value = "MiddleButton", text = L["CHAT_BTN_MIDDLE"] },
+  }, W2), "tabCloseButton", "string")
+  ctx:AddRow(8, ddCloseMod, ddCloseBtn)
+  ctx:Depends(cbClose, { ddCloseMod, ddCloseBtn })
   local ddLayout = Bind(SW.CreateDropdown(container, L["CHAT_TAB_LAYOUT"], {
     { value = "horizontal", text = L["CHAT_TAB_LAYOUT_H"] },
     { value = "vertical",   text = L["CHAT_TAB_LAYOUT_V"] },
@@ -285,8 +343,19 @@ function ns.BuildChatPage(container, W, NewLayout)
   local slBarPad = Slider(L["CHAT_TAB_VBAR_PAD"], "tabVBarPad", 0, 30, 1)
   local slBtnA = Slider(L["CHAT_TAB_VBTN_ALPHA"], "tabVBtnAlpha", 0, 1, 0.05)
   ctx:AddRow(8, slBarPad, slBtnA)
+  -- Reglages "Verticale : ..." grises en disposition horizontale (sans effet)
+  local vOnly = { ddVStyle, slVW, slVTW, slVSp, slVX, slVY, ddBarBg, colBar, slBarPad, slBtnA }
+  local function ApplyLayout(v)
+    local horiz = (v or (ns.GetCfg("chat") or {}).tabLayout or "horizontal") ~= "vertical"
+    for _, w in ipairs(vOnly) do SW.SetGrayReason(w, "chatLayout", horiz) end
+  end
+  local layoutChanged = ddLayout.onChanged
+  ddLayout.onChanged = function(v) layoutChanged(v); ApplyLayout(v) end
+  local layoutSet = ddLayout.SetValue
+  ddLayout.SetValue = function(self, v, ...) layoutSet(self, v, ...); ApplyLayout(v) end
+  ApplyLayout()
   ctx:Depends(cbStyleTabs, { ddTabFont, slTabSize, colActive, cbActiveAccent, colInactive, colWhisper, colAlert, colBN })
-  ctx:Add(Note(container, L["CHAT_TAB_V_NOTE"], W))
+  Tip(ddLayout, L["CHAT_TAB_V_NOTE"])
 
   -- Messages epures --------------------------------------------------------------------------------
   ctx:Spacer(6)
@@ -306,9 +375,15 @@ function ns.BuildChatPage(container, W, NewLayout)
   ctx:Depends(cbLoot, { cbIcons, ddQ })
   ctx:AddRow(8, Check(L["CHAT_CLEAN_XP"], "cleanXP"), Check(L["CHAT_CLEAN_REP"], "cleanRep"))
   ctx:AddRow(8, Check(L["CHAT_CLEAN_SKILL"], "cleanSkill"), Check(L["CHAT_CLEAN_HONOR"], "cleanHonor"))
-  ctx:AddRow(8, Check(L["CHAT_CLEAN_ZONE"], "cleanZone", L["CHAT_CLEAN_ZONE_TT"]), Check(L["CHAT_CLEAN_FRIENDS"], "cleanFriends"))
+  local cbZone = Check(L["CHAT_CLEAN_ZONE"], "cleanZone", L["CHAT_CLEAN_ZONE_TT"])
+  local slZoneDelay = Slider(L["CHAT_ZONE_DELAY"], "zoneDelay", 0, 15, 0.5)
+  ctx:AddRowCentered(8, cbZone, slZoneDelay)
+  ctx:Depends(cbZone, { slZoneDelay })
+  ctx:AddRow(8, Check(L["CHAT_HIDE_CHANNEL_LEAVE"], "hideChannelLeave", L["CHAT_HIDE_CHANNEL_LEAVE_TT"]),
+    Check(L["CHAT_CLEAN_FRIENDS"], "cleanFriends"))
   ctx:AddRow(8, Check(L["CHAT_CLEAN_QUEST"], "cleanQuest", L["CHAT_CLEAN_QUEST_TT"]), Check(L["CHAT_HIDE_AFK"], "hideAFK"))
-  ctx:Add(Check(L["CHAT_SHORT_CHANNELS"], "shortChannels", L["CHAT_SHORT_CHANNELS_TT"], W))
+  ctx:AddRow(8, Check(L["CHAT_SHORT_CHANNELS"], "shortChannels", L["CHAT_SHORT_CHANNELS_TT"]),
+    Check(L["CHAT_WEB_LINKS"], "webLinks", L["CHAT_WEB_LINKS_TT"]))
 
   -- Apercu : message d'origine -> version epuree
   local ex = CreateFrame("Frame", nil, container, "BackdropTemplate")
@@ -354,6 +429,15 @@ function ns.BuildChatPage(container, W, NewLayout)
   FillExamples()
   ctx:Add(ex)
 
+  -- Historique : tchat garde d'une session a l'autre (par personnage) --------------------------------
+  ctx:Spacer(6)
+  ctx:Add(SW.CreateSectionHeader(container, L["CHAT_SEC_HISTORY"], W))
+  local cbHist = ctx:Add(Check(L["CHAT_HISTORY"], "history", L["CHAT_HISTORY_TT"], W))
+  local slHistH = Slider(L["CHAT_HISTORY_HOURS"], "historyHours", 1, 168, 1)
+  local slHistN = Slider(L["CHAT_HISTORY_LINES"], "historyLines", 20, 500, 10)
+  ctx:AddRow(8, slHistH, slHistN)
+  ctx:Depends(cbHist, { slHistH, slHistN })
+
   -- Onglets et discussions -------------------------------------------------------------------------
   ctx:Spacer(6)
   ctx:Add(SW.CreateSectionHeader(container, L["CHAT_SEC_TABS"], W))
@@ -363,27 +447,31 @@ function ns.BuildChatPage(container, W, NewLayout)
     { value = "popout_and_inline", text = L["CHAT_WHISPER_BOTH"] },
   }
   local ddWhisper = SW.CreateDropdown(container, L["CHAT_WHISPER_MODE"], modes, W2)
+  ddWhisper._leId = "chatBlizzard.whisperMode"   -- identifiants fixes du mode disposition (reglages hors profil)
   ddWhisper.onChanged = function(v) SetCVarValue("whisperMode", v) end
   local ddBN = SW.CreateDropdown(container, L["CHAT_BN_WHISPER_MODE"], modes, W2)
+  ddBN._leId = "chatBlizzard.bnWhisperMode"
   ddBN.onChanged = function(v) SetCVarValue("bnWhisperMode", v) end
   ctx:AddRow(8, ddWhisper, ddBN)
-  ctx:Add(Note(container, L["CHAT_WHISPER_NOTE"], W))
+  Tip(ddWhisper, L["CHAT_WHISPER_NOTE"] .. "\n\n" .. L["CHAT_BLIZZARD_SETTINGS"])
+  Tip(ddBN, L["CHAT_WHISPER_NOTE"] .. "\n\n" .. L["CHAT_BLIZZARD_SETTINGS"])
   -- Style de saisie (CVar native chatStyle) : en "im", chaque onglet a sa saisie, qui garde son type (whisper vers
   -- l'interlocuteur dans son onglet, /p ou /r collant dans l'onglet Groupe). Applique au /reload.
   local ddStyle = SW.CreateDropdown(container, L["CHAT_INPUT_STYLE"], {
     { value = "im",      text = L["CHAT_INPUT_IM"] },
     { value = "classic", text = L["CHAT_INPUT_CLASSIC"] },
   }, W2)
+  ddStyle._leId = "chatBlizzard.chatStyle"
   ddStyle.onChanged = function(v)
     if GetCVarValue("chatStyle") ~= v then
       SetCVarValue("chatStyle", v)
       StaticPopup_Show("AISHCORE_CHAT_RELOAD")
     end
   end
-  ctx:Add(ddStyle)
-  ctx:Add(Note(container, L["CHAT_INPUT_STYLE_NOTE"], W))
+  ctx:Add(Tip(ddStyle, L["CHAT_INPUT_STYLE_NOTE"]))
 
   local cbClass = SW.CreateCheckbox(container, L["CHAT_CLASS_COLORS"], L["CHAT_CLASS_COLORS_TT"], W2)
+  cbClass._leId = "chatBlizzard.classColors"
   cbClass.onChanged = function(v)
     if GetCVarValue("chatClassColorOverride") ~= nil then SetCVarValue("chatClassColorOverride", v and "0" or "1") end
     if SetChatColorNameByClass then
@@ -393,6 +481,7 @@ function ns.BuildChatPage(container, W, NewLayout)
   ctx:Add(cbClass)
 
   local btnGroup = SW.CreateActionBtn(container, L["CHAT_GROUP_TAB_CREATE"], W2)
+  btnGroup._leId = "chatBlizzard.groupTab"
   local function RefreshGroupBtn()
     local exists = CH and CH.FindGroupTab and CH.FindGroupTab()
     btnGroup._lbl:SetText(exists and L["CHAT_GROUP_TAB_EXISTS"] or L["CHAT_GROUP_TAB_CREATE"])
@@ -403,9 +492,7 @@ function ns.BuildChatPage(container, W, NewLayout)
   end)
   -- Pas de bouton vers les reglages de Blizzard : ouverts depuis l'addon, ils contamineraient la configuration du
   -- tchat (taint). Simple indication du chemin natif.
-  ctx:Add(btnGroup)
-  ctx:Add(Note(container, L["CHAT_GROUP_TAB_NOTE"], W))
-  ctx:Add(Note(container, L["CHAT_BLIZZARD_SETTINGS"], W))
+  ctx:Add(Tip(btnGroup, L["CHAT_GROUP_TAB_NOTE"]))
 
   -- Couleurs des canaux (couleurs de Blizzard, communes a tous les personnages) -----------------
   ctx:Spacer(6)
@@ -416,6 +503,7 @@ function ns.BuildChatPage(container, W, NewLayout)
     if ChatTypeInfo and ChatTypeInfo[t] then
       local b = SW.CreateColorButton(container, TypeLabel(t), W3)
       b._chatType = t
+      b._leId = "chatColor." .. t   -- libelle variable (noms de canaux du serveur) : identifiant fixe
       b.onChanged = function(v)
         if ChangeChatColor then ChangeChatColor(t, v[1], v[2], v[3]) end
       end

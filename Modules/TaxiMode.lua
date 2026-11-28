@@ -374,8 +374,7 @@ local function OnCheckpointClick(self)
   if i <= f.reached or f.requested then return end
   if f.stop == i then f.stop = nil
   else
-    f.stop = i
-    if i == f.reached + 1 then RequestLanding() end   -- prochaine etape : tout de suite
+    f.stop = i   -- demande envoyee par DeferredLanding (Track), des que le troncon est bien entame
   end
   SaveFlight()
   PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
@@ -1122,16 +1121,34 @@ local function Pass(f, el, measured)
   f.times[i + 1] = el
   f.minD = nil
   if measured then Learn(f.nodes[i], f.nodes[i + 1], el - f.times[i]) end
-  if f.stop and f.stop == f.reached + 1 then RequestLanding() end
   SaveFlight()
   Refresh(true)
 end
 
+-- Arret differe : l'atterrissage anticipe se fait a la prochaine etape vue par le serveur. Le passage de
+-- l'etape precedente n'etant detecte qu'approximativement (trace lisse), la demande attend que le joueur
+-- soit nettement engage sur le troncon (un cinquieme du trajet), sinon il se pose a l'etape d'avant.
+local function DeferredLanding(f, el, p)
+  if not (f.stop and f.stop == f.reached + 1 and not f.requested and f.stop < #f.nodes) then return end
+  local a, b = f.nodes[f.reached], f.nodes[f.stop]
+  local hopT = f.hop[f.reached] or DEFAULT_HOP
+  local len = Dist(a, b)
+  local dA, dB = p and Dist(p, a), p and Dist(p, b)
+  local ok
+  if len and dA and dB then
+    ok = dA > max(150, len * 0.2) and dB < len * 0.85
+  end
+  -- Filet : position inexploitable ou trace tres courbe
+  if not ok then ok = el >= f.times[f.reached] + max(10, hopT * ((len and dA) and 0.5 or 0.3)) end
+  if ok then RequestLanding() end
+end
+
 local function Track(f, el)
   local nextI = f.reached + 1
+  local p = PlayerYards(f)
+  DeferredLanding(f, el, p)
   if nextI >= #f.nodes then return end   -- la derniere etape : l'atterrissage met fin au vol
   local hopT = f.hop[f.reached]
-  local p = PlayerYards(f)
   local d = p and Dist(p, f.nodes[nextI])
   if d then
     f.minD = min(f.minD or d, d)

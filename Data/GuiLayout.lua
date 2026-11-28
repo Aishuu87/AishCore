@@ -884,4 +884,122 @@ ns.GUI_LAYOUT = {
       { [1] = "color:$SETTINGS_SR_COLOR_CUSTOM@$UNITBARS_SEC_PVP#2", [2] = "align:?@$UNITBARS_SEC_PVP#5", [4] = "slider:$SETTINGS_OPACITY@$UNITBARS_SEC_PVP#2" },
     } },
   },
+  chat = {
+    __titles = {
+      ["CHAT_SEC_FADE"] = { frFR = "VISIBILITÉ", enUS = "Visibility" },
+      ["CHAT_SEC_SKIN"] = { frFR = "BOUTONS DU TCHAT", enUS = "Chat Buttons" },
+      ["CHAT_SEC_TEXT"] = { frFR = "TEXTE DU TCHAT", enUS = "Chat Text" },
+    },
+    ["CHAT_SEC_BACKGROUND"] = { cols = 5, rows = {
+      { [1] = "chat.bgHover" },
+      { [1] = "chat.bgStyle", [2] = "chat.bgPad", [3] = "chat.bgColor" },
+      { [1] = "chat.bgEdge", [2] = "chat.bgBorderSize", [3] = "chat.bgBorderColor" },
+    } },
+    ["CHAT_SEC_ANIM"] = { cols = 5, rows = {
+      { [1] = "chat.animPush" },
+      { [1] = "chat.animIn" },
+      { [1] = "chat.animDuration", [2] = "chat.animOffset" },
+    }, labels = {
+      ["chat.animDuration"] = { frFR = "Durée du glissement", enUS = "Slide duration" },
+    } },
+    ["CHAT_SEC_CLEAN"] = { cols = 5, rows = {
+      { [1] = "chat.lootIcons", [2] = "chat.cleanXP", [3] = "chat.cleanQuest", [4] = "chat.cleanFriends" },
+      { [1] = "chat.cleanMoney", [2] = "chat.cleanSkill", [3] = "chat.hideChannelLeave", [4] = "chat.hideAFK" },
+      { [1] = "chat.cleanCurrency", [2] = "chat.cleanRep", [3] = "chat.shortChannels", [4] = "chat.webLinks" },
+      { [1] = "chat.cleanLoot", [2] = "chat.cleanHonor", [3] = "chat.cleanZone" },
+      { [1] = "chat.othersLootQuality", [3] = "chat.zoneDelay" },
+      { [1] = "__div:6" },
+    }, labels = {
+      ["chat.zoneDelay"] = { frFR = "Temporisation au changement de zone (s)", enUS = "Delay on zone change (s)" },
+    } },
+    ["CHAT_SEC_COLORS"] = { cols = 6, rows = {
+      { [1] = "chatColor.SAY", [2] = "chatColor.WHISPER", [3] = "chatColor.PARTY", [4] = "chatColor.RAID", [5] = "chatColor.INSTANCE_CHAT", [6] = "chatColor.CHANNEL1" },
+      { [1] = "chatColor.YELL", [2] = "chatColor.BN_WHISPER", [3] = "chatColor.PARTY_LEADER", [4] = "chatColor.RAID_LEADER", [5] = "chatColor.INSTANCE_CHAT_LEADER", [6] = "chatColor.CHANNEL2" },
+      { [1] = "chatColor.EMOTE", [2] = "chatColor.GUILD", [4] = "chatColor.RAID_WARNING", [6] = "chatColor.CHANNEL3" },
+      { [2] = "chatColor.OFFICER", [6] = "chatColor.CHANNEL4" },
+      { [6] = "chatColor.CHANNEL5" },
+    }, labels = {
+      ["chatColor.WHISPER"] = { frFR = "Chuchotement", enUS = "Whisper" },
+      ["chatColor.INSTANCE_CHAT_LEADER"] = { frFR = "Chef d'instance", enUS = "Instance Leader" },
+      ["chatColor.BN_WHISPER"] = { frFR = "Conversation Battle.net", enUS = "Battle.net Whisper" },
+    } },
+    ["CHAT_SEC_EDITBOX"] = { cols = 5, rows = {
+      { [1] = "chat.ebPosition" },
+      { [1] = "chat.ebFade", [2] = "chat.ebFadeDuration" },
+      { [1] = "__div:1" },
+      { [1] = "chat.styleEditBox" },
+      { [1] = "chat.ebY" },
+      { [1] = "chat.ebBgPad", [2] = "chat.ebBgColor", [3] = "chat.ebBgTexture" },
+      { [1] = "chat.ebBorderSize", [2] = "chat.ebBorderColor", [3] = "chat.ebBorderAccent" },
+      { [1] = "chat.ebCaret" },
+    }, labels = {
+      ["chat.ebBorderAccent"] = { frFR = "Couleur d'accent", enUS = "Accent color" },
+      ["chat.styleEditBox"] = { frFR = "Personnaliser", enUS = "Customize" },
+    } },
+    ["CHAT_SEC_FADE"] = { cols = 5, rows = {
+      { [1] = "chat.fade" },
+      { [1] = "chat.fadeAfter", [2] = "chat.fadeDuration" },
+      { [1] = "chat.revealOnHover" },
+      { [1] = "chat.hoverHold" },
+    }, labels = {
+      ["chat.hoverHold"] = { frFR = "Délai avant de cacher l'historique", enUS = "Delay before hiding the history" },
+    } },
+    ["CHAT_SEC_HISTORY"] = { cols = 5, rows = {
+      { [1] = "chat.history" },
+      { [1] = "chat.historyHours" },
+      { [1] = "chat.historyLines" },
+    }, labels = {
+      ["chat.history"] = { frFR = "Conserver la discussion d'une session à l'autre", enUS = "Keep the chat between sessions" },
+      ["chat.historyLines"] = { frFR = "Lignes max à conserver", enUS = "Max lines to keep" },
+    } },
+    ["CHAT_SEC_SKIN"] = { cols = 5, rows = {
+      { [1] = "chat.hideButtons", [2] = "chat.hideScrollBar" },
+      { [1] = "chat.copyButton", [2] = "chat.jumpButton" },
+      { [1] = "chat.accentColor", [2] = "chat.accentThemed" },
+    }, labels = {
+      ["chat.accentThemed"] = { frFR = "Couleurs thématiques", enUS = "Themed Colors" },
+      ["chat.copyButton"] = { frFR = "Bouton Copier", enUS = "Copy button" },
+      ["chat.jumpButton"] = { frFR = "Bouton Retour en bas", enUS = "Back to bottom button" },
+    } },
+    ["CHAT_SEC_TABS"] = { cols = 5, rows = {
+      { [1] = "chatBlizzard.groupTab", [2] = "chatBlizzard.whisperMode", [3] = "chatBlizzard.bnWhisperMode", [4] = "chatBlizzard.chatStyle" },
+    } },
+    ["CHAT_SEC_TABSTYLE"] = { cols = 5, rows = {
+      { [1] = "chat.styleTabs", [2] = "chat.tabMuteCustom" },
+      { [1] = "chat.tabsHover", [2] = "chat.tabNoIcons" },
+      { [1] = "__div:2" },
+      { [1] = "chat.tabClose" },
+      { [1] = "chat.tabCloseMod", [2] = "chat.tabCloseButton" },
+      { [1] = "__div:3" },
+      { [1] = "chat.tabLayout", [2] = "chat.tabVBarPad", [3] = "chat.tabVBtnAlpha", [4] = "chat.tabVBarColor" },
+      { [1] = "__div:5" },
+      { [1] = "chat.tabVStyle", [2] = "chat.tabVBarBg", [3] = "chat.tabVWidth", [4] = "chat.tabVTextWidth" },
+      { [1] = "chat.tabVX", [2] = "chat.tabVY", [3] = "chat.tabVSpacing" },
+      { [1] = "__div:4" },
+      { [1] = "chat.tabFont", [2] = "chat.tabFontSize" },
+      { [1] = "chat.tabColorActive", [2] = "chat.tabActiveAccent" },
+      { [1] = "chat.tabColorInactive", [2] = "chat.tabColorAlert", [3] = "chat.tabColorWhisper", [4] = "chat.tabColorBN" },
+    }, labels = {
+      ["chat.tabCloseMod"] = { frFR = "Modificateur", enUS = "Modifier" },
+      ["chat.tabVBarBg"] = { frFR = "Fond de la barre (Disposition verticale)", enUS = "Bar background (Vertical layout)" },
+      ["chat.tabVBarPad"] = { frFR = "Marge du fond", enUS = "Background padding" },
+      ["chat.tabVSpacing"] = { frFR = "Espacement (Disposition verticale)", enUS = "Spacing (Vertical layout)" },
+      ["chat.tabVStyle"] = { frFR = "Forme (Disposition verticale)", enUS = "Shape (Vertical layout)" },
+      ["chat.tabVTextWidth"] = { frFR = "Largeur du texte (Disposition verticale)", enUS = "Text width (Vertical layout)" },
+      ["chat.tabVWidth"] = { frFR = "Taille des boutons (Disposition verticale)", enUS = "Button size (Vertical layout)" },
+      ["chat.tabVX"] = { frFR = "Décalage X (Disposition verticale)", enUS = "X offset (Vertical layout)" },
+      ["chat.tabVY"] = { frFR = "Décalage Y (Disposition verticale)", enUS = "Y offset (Vertical layout)" },
+      ["chat.tabsHover"] = { frFR = "Seulement au survol", enUS = "Only on mouseover" },
+    } },
+    ["CHAT_SEC_TEXT"] = { cols = 5, rows = {
+      { [1] = "chat.font", [2] = "chat.fontSizeCustom", [3] = "chat.fontSize", [4] = "chat.spacing", [5] = "chat.outline" },
+      { [1] = "chat.shadow", [2] = "chat.shadowAlpha", [3] = "chat.shadowOffset" },
+      { [1] = "chatBlizzard.classColors" },
+    } },
+    ["CHAT_TIMESTAMPS"] = { cols = 5, rows = {
+      { [1] = "chat.timestamps" },
+      { [1] = "chat.timestampFormat", [2] = "chat.timestampColor" },
+      { [1] = "chat.timestampHover" },
+    } },
+  },
 }

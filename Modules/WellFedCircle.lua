@@ -546,10 +546,16 @@ do
   local function Snapshot()
     local out = {}
     local last = NUM_TOTAL_EQUIPPED_BAG_SLOTS or NUM_BAG_SLOTS or 4
+    -- ID d'abord (sans table) : la fiche de l'emplacement (une table par appel, ~75 Ko par passage sur tous les
+    -- sacs) n'est lue que pour la nourriture
     for bag = 0, last do
       for slot = 1, C_Container.GetContainerNumSlots(bag) do
-        local info = C_Container.GetContainerItemInfo(bag, slot)
-        local id = info and info.itemID
+        local id = C_Container.GetContainerItemID and C_Container.GetContainerItemID(bag, slot)
+        local info
+        if not C_Container.GetContainerItemID then
+          info = C_Container.GetContainerItemInfo(bag, slot)
+          id = info and info.itemID
+        end
         if id then
           local f = isFood[id]
           if f == nil then
@@ -557,7 +563,10 @@ do
             f = (classID == 0 and subID == 5)
             isFood[id] = f
           end
-          if f then out[id] = (out[id] or 0) + (info.stackCount or 1) end
+          if f then
+            info = info or C_Container.GetContainerItemInfo(bag, slot)
+            out[id] = (out[id] or 0) + (info and info.stackCount or 1)
+          end
         end
       end
     end
@@ -856,15 +865,34 @@ function WellFedCircle.FoodGivesWellFed(itemID)
   return info and info.fed or false
 end
 
+-- Hors repas, un UNIT_AURA ne compte que s'il ajoute une aura de repas ou de boisson : lu dans updateInfo (fourni par
+-- le jeu), sans relire tous les buffs (une table par buff a chaque changement d'aura, ~6 Ko)
+local function AddsMealAura(updateInfo)
+  if not next(eatNames) then FillNames(EAT_IDS, eatNames) end
+  if not next(drinkNames) then FillNames(DRINK_IDS, drinkNames) end
+  for _, a in ipairs(updateInfo.addedAuras or {}) do
+    local sid, name = a.spellId, a.name
+    if issecretvalue and (issecretvalue(sid) or issecretvalue(name)) then return true end
+    if EAT_IDS[sid] or DRINK_IDS[sid] or (name and (eatNames[name] or drinkNames[name])) then return true end
+  end
+  return false
+end
+
 function WellFedCircle.Refresh(updateInfo)
   if previewMode then return end
   local cfg = Cfg()
   if not bar or not cfg or cfg.enabled == false or hiddenForGui
      or UnitAffectingCombat("player") or ns.IsInBlockedState() then
     if state then SetState(nil) end
+    WellFedCircle._eating = nil
     return
   end
+  if updateInfo and WellFedCircle._eating == false and not updateInfo.isFullUpdate then
+    local ok, adds = pcall(AddsMealAura, updateInfo)
+    if ok and not adds then return end
+  end
   local eating, fed, icon, newBuffIcon, fedExp, eatDur, eatExp, eatIcon, fedInst, eatInst, drinkOnly, sideDrink = Scan()
+  WellFedCircle._eating = eating and true or false
   if not eating then
     skipEat, sessionNoBuff = false, false
     sessionEatInst, sessionEatExp = nil, nil

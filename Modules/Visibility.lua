@@ -131,17 +131,20 @@ local GROUP_FRAME_NAMES = {
 local GROUP_PARENT_OF = { "ERFPartyHeader", "ERFFlatHeader", "ERFGroupHeader1" }  -- EllesmereUI : parent = conteneur
 
 local groupStates = {}   -- [frame] = { alpha, host, written, hostOff }
-local groupHoverUntil = 0
+local groupHoverUntil, groupHoverNext = 0, 0
 local _groupBuf, _groupSeen = {}, {}
 
-local function GetGroupFrames()
-  local frames, seen = wipe(_groupBuf), wipe(_groupSeen)
-  local function add(f)
-    if f and not seen[f] and f.SetAlpha then
-      seen[f] = true
-      frames[#frames + 1] = f
-    end
+-- Appele 50 fois par seconde : ni closure ni table creee a chaque passage
+local function GroupAdd(f)
+  if f and not _groupSeen[f] and f.SetAlpha then
+    _groupSeen[f] = true
+    _groupBuf[#_groupBuf + 1] = f
   end
+end
+local function GetGroupFrames()
+  local frames = wipe(_groupBuf)
+  wipe(_groupSeen)
+  local add = GroupAdd
   for _, name in ipairs(GROUP_FRAME_NAMES) do add(_G[name]) end
   for _, name in ipairs(GROUP_PARENT_OF) do
     local h = _G[name]
@@ -194,7 +197,11 @@ groupTicker:SetScript("OnUpdate", function(_, elapsed)
   local full = InCombatLockdown() or UnitAffectingCombat("player")
   if not full and cfg.groupFramesHoverReveal ~= false then
     local now = GetTime()
-    if GroupFramesHovered(frames) then groupHoverUntil = now + HOVER_GRACE end
+    -- Survol relu toutes les 0,1 s (GetMouseFoci renvoie une table neuve a chaque appel)
+    if now >= groupHoverNext then
+      groupHoverNext = now + 0.1
+      if GroupFramesHovered(frames) then groupHoverUntil = now + HOVER_GRACE end
+    end
     full = now < groupHoverUntil
   end
   local low = cfg.groupFramesOocAlpha or 0.3

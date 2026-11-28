@@ -1107,16 +1107,21 @@ local function UpdateTooltip()
       standingFull = standingFull .. string.format(" - %d/%d", rep.rank, rep.rankMax)
     end
     tooltipXP:SetText(standingFull)
-    -- Ligne 2 : bataillon ou non
-    if rep.isBattalion then
-      tooltipRested:SetText(L["XP_BATTALION_REP"])
-      tooltipRested:SetTextColor(0.40, 0.80, 1.00, 1)
+    -- Ligne 2 : bataillon ou non (Forever : pas de bataillons, ligne retiree)
+    if ns.IsForever then
+      tooltipRested:Hide()
+      tooltipFrame:SetHeight(28 * O.infoS)
     else
-      tooltipRested:SetText(L["XP_BATTALION_REP_NOT_SHARED"])
-      tooltipRested:SetTextColor(0.50, 0.50, 0.50, 1)
+      if rep.isBattalion then
+        tooltipRested:SetText(L["XP_BATTALION_REP"])
+        tooltipRested:SetTextColor(0.40, 0.80, 1.00, 1)
+      else
+        tooltipRested:SetText(L["XP_BATTALION_REP_NOT_SHARED"])
+        tooltipRested:SetTextColor(0.50, 0.50, 0.50, 1)
+      end
+      tooltipRested:Show()
+      tooltipFrame:SetHeight(48 * O.infoS)
     end
-    tooltipRested:Show()
-    tooltipFrame:SetHeight(48 * O.infoS)
     FadeTo(tooltipFrame, true)
     if centerXPText then
       centerXPText:SetText(string.format("[ %s / %s ]  %s  —  %.1f%%",
@@ -3321,16 +3326,17 @@ local function OnXPBarEvent(_, event, arg1, ...)
     OnCompanionUpdate()
   elseif event == "ZONE_CHANGED_NEW_AREA" then
     -- Court délai pour laisser le scénario se stabiliser (IsInDelve/mapID fiables), puis refresh
-    C_Timer.After(0.5, function()
+    -- Zone stable 1 s puis 2,5 s (scenario / gouffre lents a se poser) : un nouveau changement de zone annule les deux
+    -- (va-et-vient sur une frontiere : rien tant qu'on la longe)
+    if XPBar._zoneT1 then XPBar._zoneT1:Cancel() end
+    if XPBar._zoneT2 then XPBar._zoneT2:Cancel() end
+    XPBar._zoneRefresh = XPBar._zoneRefresh or function()
       if not XPBar.UpdateVisibility then return end
       XPBar.UpdateVisibility()
       XPBar.Update()
-    end)
-    C_Timer.After(2, function()
-      if not XPBar.UpdateVisibility then return end
-      XPBar.UpdateVisibility()
-      XPBar.Update()
-    end)
+    end
+    XPBar._zoneT1 = C_Timer.NewTimer(1, XPBar._zoneRefresh)
+    XPBar._zoneT2 = C_Timer.NewTimer(2.5, XPBar._zoneRefresh)
   end
 end
 

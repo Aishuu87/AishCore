@@ -171,3 +171,44 @@ ev:SetScript("OnEvent", function(_, event)
 end)
 
 function PixelSnap.ApplySettings() PixelSnap.Request() end
+
+-- Contour de backdrop au pixel pres : epaisseur `n` en pixels physiques (un edgeSize de 1 unite d'interface vaut
+-- 0,7 ou 1,3 pixel selon l'echelle : trait flou ou inegal), textures du contour calees sur la grille de pixels.
+-- bgFile optionnel (fond du backdrop). Couleurs gardees ; refait a l'affichage et quand l'echelle change.
+local pixelBackdrops = setmetatable({}, { __mode = "k" })   -- frame -> { n, bgFile }
+local function ApplyPixelBackdrop(f, n, bgFile)
+  local px = PixelUnit(f) or 1
+  local size = math.max(1, math.floor(n + 0.5)) * px
+  if f.__pxEdge == size and f.__pxBg == bgFile then return end
+  local br, bgc, bb, ba = f:GetBackdropBorderColor()
+  local cr, cg, cb, ca = f:GetBackdropColor()
+  f:SetBackdrop({ bgFile = bgFile, edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = size })
+  f.__pxEdge, f.__pxBg = size, bgFile
+  if br then f:SetBackdropBorderColor(br, bgc, bb, ba) end
+  if bgFile and cr then f:SetBackdropColor(cr, cg, cb, ca) end
+  for _, r in ipairs({ f:GetRegions() }) do
+    if r.SetSnapToPixelGrid then r:SetSnapToPixelGrid(true); r:SetTexelSnappingBias(0) end
+  end
+end
+
+function ns.SetPixelBackdrop(f, n, bgFile)
+  if not (f and f.SetBackdrop) then return end
+  local e = pixelBackdrops[f]
+  if not e then
+    e = {}
+    pixelBackdrops[f] = e
+    f:HookScript("OnShow", function(self)
+      local d = pixelBackdrops[self]
+      if d then ApplyPixelBackdrop(self, d.n, d.bg) end
+    end)
+  end
+  e.n, e.bg = n, bgFile
+  ApplyPixelBackdrop(f, n, bgFile)
+end
+
+local pxEv = CreateFrame("Frame")
+pxEv:RegisterEvent("UI_SCALE_CHANGED")
+pxEv:RegisterEvent("DISPLAY_SIZE_CHANGED")
+pxEv:SetScript("OnEvent", function()
+  for f, d in pairs(pixelBackdrops) do pcall(ApplyPixelBackdrop, f, d.n, d.bg) end
+end)

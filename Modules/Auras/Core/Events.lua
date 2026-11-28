@@ -80,6 +80,110 @@ local function _TargetRetryScan(gen)
     end
 end
 
+-- Changement de contexte (chargement, spe, zone) : caches remis a zero, whitelist reconstruite, relances differees.
+-- ctxGen : un nouveau reset annule les relances du precedent (va-et-vient sur une frontiere de zone).
+local ctxGen, zoneTimer, ctxKey = 0, nil, nil
+-- Instance courante : une frontiere de zone en monde ouvert ne la change pas (meme cle, pas de reset)
+local function ContextKey()
+    local _, instType, _, _, _, _, _, instID = GetInstanceInfo()
+    return tostring(instType) .. "|" .. tostring(instID)
+end
+local function ContextReset()
+    ctxGen = ctxGen + 1
+    local gen = ctxGen
+    ctxKey = ContextKey()
+    if zoneTimer then zoneTimer:Cancel(); zoneTimer = nil end
+    ns._inCombat = InCombatLockdown(); ns._whitelistBuilt = false
+    -- Rouvre la resynchro des noms de sorts (cf. ns.RefreshSpellNames) : le prochain GetSpecSpells
+    -- les relira via GetSpellName. Necessaire ici parce que le cache de sorts du client est froid au
+    -- tout premier appel, et parce qu'un changement de spe amene une autre table discoveredSpells.
+    if ns.InvalidateSpellNameCache then ns.InvalidateSpellNameCache() end
+    wipe(ns.cdmData.target); wipe(ns.cdmData.player)
+    -- Changement de zone/spec = changement de contexte complet : les auras
+    -- de l'ancien contexte n'existent plus (pas de continuité). On wipe aussi
+    -- les caches par-instID qui pointent vers des auras mortes.
+    if ns._refreshCounter then wipe(ns._refreshCounter) end
+    -- Annule le wipe idle programmé (on vient de changer de zone, le contexte
+    -- est déjà neuf, pas besoin de re-wipe dans 5 min).
+    CancelIdleWipe()
+    -- Réévalue la suspension des effets 3D (auto-disable en raid si option activée)
+    if ns.RefreshEffectsSuspension then pcall(ns.RefreshEffectsSuspension) end
+    -- Cleanup des sorts découverts : retire uniquement les items War Gear
+    pcall(function()
+        local spells, specKey = ns.GetSpecSpells()
+        if spells then
+            local toRemove = {}
+            local wgIDs, wgNames = {}, {}
+            if ns.Providers and ns.Providers.GetAllSlots then
+                for _,slot in ipairs(ns.Providers:GetAllSlots()) do
+                    if slot.spellID then wgIDs[slot.spellID] = true end
+                    if slot.itemID then wgIDs[slot.itemID] = true end
+                    local sn = ns.Providers.GetSlotName and ns.Providers:GetSlotName(slot)
+                    if sn then wgNames[sn:lower()] = true end
+                end
+            end
+            for sid, si in pairs(spells) do
+                local remove = false
+                if si.source == "equipment" then remove = true end
+                if wgIDs[sid] then remove = true end
+                if si.name and wgNames[si.name:lower()] then remove = true end
+                if remove then toRemove[#toRemove + 1] = sid end
+            end
+            for _, sid in ipairs(toRemove) do spells[sid] = nil end
+            if ns.Profiles and ns.Profiles.ForgetDiscovered then ns.Profiles:ForgetDiscovered(specKey, toRemove) end
+        end
+    end)
+    -- Pré-sync de tous les effets 3D (garantit que les champs flat sont prêts avant combat)
+    ns.Try("PreSync3D", function()
+        local spells = ns.GetSpecSpells()
+        if spells and ns.SpellFX then
+            for sid, si in pairs(spells) do
+                if si.fx3d then
+                    pcall(function() ns.SpellFX:SyncToSpell(sid) end)
+                end
+            end
+        end
+    end)
+    if ns.AutoConfigCenterArc then pcall(ns.AutoConfigCenterArc) end
+    ns.BuildWhitelist(); ns.ScanAuras(); ns.UpdateAllFades()
+    for _, d in ipairs({0.5, 1.5, 3.0}) do
+        C_Timer.After(d, function()
+            if gen ~= ctxGen then return end
+            ns.Try("StartupRetry@"..d.."s", function()
+                ns.BuildWhitelist()
+                ns.Try("InitCDMHooks@retry"..d.."s", ns.InitCDMHooks)
+                ns.Try("ScanCDMViewers@retry"..d.."s", ns.ScanCDMViewers)
+                ns.ScanAuras()
+            end)
+        end)
+    end
+    -- Ré-exécute le cleanup WG après init de Providers (délai 3s)
+    C_Timer.After(3.5, function()
+        if gen ~= ctxGen then return end
+        pcall(function()
+            local spells, specKey = ns.GetSpecSpells()
+            if spells and ns.Providers and ns.Providers.GetAllSlots then
+                local wgIDs, wgNames = {}, {}
+                for _,slot in ipairs(ns.Providers:GetAllSlots()) do
+                    if slot.spellID then wgIDs[slot.spellID] = true end
+                    if slot.itemID then wgIDs[slot.itemID] = true end
+                    local sn = ns.Providers.GetSlotName and ns.Providers:GetSlotName(slot)
+                    if sn then wgNames[sn:lower()] = true end
+                end
+                local toRemove = {}
+                for sid, si in pairs(spells) do
+                    if wgIDs[sid] or (si.name and wgNames[si.name:lower()]) then
+                        toRemove[#toRemove + 1] = sid
+                    end
+                end
+                for _, sid in ipairs(toRemove) do spells[sid] = nil end
+                if ns.Profiles and ns.Profiles.ForgetDiscovered then ns.Profiles:ForgetDiscovered(specKey, toRemove) end
+                if #toRemove > 0 then ns.BuildWhitelist(); ns.ScanAuras() end
+            end
+        end)
+    end)
+end
+
 -- Events (dispatcher principal)
 local ef = CreateFrame("Frame")
 ef:SetScript("OnEvent", function(_, event, arg1, arg2)
@@ -115,93 +219,15 @@ ef:SetScript("OnEvent", function(_, event, arg1, arg2)
             C_Timer.After(0.5, function() ns._initComplete = true; ns.ScanAuras() end)
         end)
 
-    elseif event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_SPECIALIZATION_CHANGED" or event == "ZONE_CHANGED_NEW_AREA" then
-        ns._inCombat = InCombatLockdown(); ns._whitelistBuilt = false
-        -- Rouvre la resynchro des noms de sorts (cf. ns.RefreshSpellNames) : le prochain GetSpecSpells
-        -- les relira via GetSpellName. Necessaire ici parce que le cache de sorts du client est froid au
-        -- tout premier appel, et parce qu'un changement de spe amene une autre table discoveredSpells.
-        if ns.InvalidateSpellNameCache then ns.InvalidateSpellNameCache() end
-        wipe(ns.cdmData.target); wipe(ns.cdmData.player)
-        -- Changement de zone/spec = changement de contexte complet : les auras
-        -- de l'ancien contexte n'existent plus (pas de continuité). On wipe aussi
-        -- les caches par-instID qui pointent vers des auras mortes.
-        if ns._refreshCounter then wipe(ns._refreshCounter) end
-        -- Annule le wipe idle programmé (on vient de changer de zone, le contexte
-        -- est déjà neuf, pas besoin de re-wipe dans 5 min).
-        CancelIdleWipe()
-        -- Réévalue la suspension des effets 3D (auto-disable en raid si option activée)
-        if ns.RefreshEffectsSuspension then pcall(ns.RefreshEffectsSuspension) end
-        -- Cleanup des sorts découverts : retire uniquement les items War Gear
-        pcall(function()
-            local spells, specKey = ns.GetSpecSpells()
-            if spells then
-                local toRemove = {}
-                local wgIDs, wgNames = {}, {}
-                if ns.Providers and ns.Providers.GetAllSlots then
-                    for _,slot in ipairs(ns.Providers:GetAllSlots()) do
-                        if slot.spellID then wgIDs[slot.spellID] = true end
-                        if slot.itemID then wgIDs[slot.itemID] = true end
-                        local sn = ns.Providers.GetSlotName and ns.Providers:GetSlotName(slot)
-                        if sn then wgNames[sn:lower()] = true end
-                    end
-                end
-                for sid, si in pairs(spells) do
-                    local remove = false
-                    if si.source == "equipment" then remove = true end
-                    if wgIDs[sid] then remove = true end
-                    if si.name and wgNames[si.name:lower()] then remove = true end
-                    if remove then toRemove[#toRemove + 1] = sid end
-                end
-                for _, sid in ipairs(toRemove) do spells[sid] = nil end
-                if ns.Profiles and ns.Profiles.ForgetDiscovered then ns.Profiles:ForgetDiscovered(specKey, toRemove) end
-            end
-        end)
-        -- Pré-sync de tous les effets 3D (garantit que les champs flat sont prêts avant combat)
-        ns.Try("PreSync3D", function()
-            local spells = ns.GetSpecSpells()
-            if spells and ns.SpellFX then
-                for sid, si in pairs(spells) do
-                    if si.fx3d then
-                        pcall(function() ns.SpellFX:SyncToSpell(sid) end)
-                    end
-                end
-            end
-        end)
-        if ns.AutoConfigCenterArc then pcall(ns.AutoConfigCenterArc) end
-        ns.BuildWhitelist(); ns.ScanAuras(); ns.UpdateAllFades()
-        for _, d in ipairs({0.5, 1.5, 3.0}) do
-            C_Timer.After(d, function()
-                ns.Try("StartupRetry@"..d.."s", function()
-                    ns.BuildWhitelist()
-                    ns.Try("InitCDMHooks@retry"..d.."s", ns.InitCDMHooks)
-                    ns.Try("ScanCDMViewers@retry"..d.."s", ns.ScanCDMViewers)
-                    ns.ScanAuras()
-                end)
-            end)
-        end
-        -- Ré-exécute le cleanup WG après init de Providers (délai 3s)
-        C_Timer.After(3.5, function()
-            pcall(function()
-                local spells, specKey = ns.GetSpecSpells()
-                if spells and ns.Providers and ns.Providers.GetAllSlots then
-                    local wgIDs, wgNames = {}, {}
-                    for _,slot in ipairs(ns.Providers:GetAllSlots()) do
-                        if slot.spellID then wgIDs[slot.spellID] = true end
-                        if slot.itemID then wgIDs[slot.itemID] = true end
-                        local sn = ns.Providers.GetSlotName and ns.Providers:GetSlotName(slot)
-                        if sn then wgNames[sn:lower()] = true end
-                    end
-                    local toRemove = {}
-                    for sid, si in pairs(spells) do
-                        if wgIDs[sid] or (si.name and wgNames[si.name:lower()]) then
-                            toRemove[#toRemove + 1] = sid
-                        end
-                    end
-                    for _, sid in ipairs(toRemove) do spells[sid] = nil end
-                    if ns.Profiles and ns.Profiles.ForgetDiscovered then ns.Profiles:ForgetDiscovered(specKey, toRemove) end
-                    if #toRemove > 0 then ns.BuildWhitelist(); ns.ScanAuras() end
-                end
-            end)
+    elseif event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_SPECIALIZATION_CHANGED" then
+        ContextReset()
+    elseif event == "ZONE_CHANGED_NEW_AREA" then
+        -- Zone stable 1,5 s, et reset seulement si l'instance a change (scenario, gouffre sans ecran de chargement) :
+        -- une frontiere de zone en monde ouvert ne touche pas aux auras
+        if zoneTimer then zoneTimer:Cancel() end
+        zoneTimer = C_Timer.NewTimer(1.5, function()
+            zoneTimer = nil
+            if ContextKey() ~= ctxKey then ContextReset() end
         end)
 
     elseif event == "PLAYER_TARGET_CHANGED" then

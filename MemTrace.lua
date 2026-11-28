@@ -125,6 +125,36 @@ local function InstallHookTrace()
     if key then c = Wrap("Hook " .. tostring(b) .. " " .. key, c) end
     return origHSF(a, b, c)
   end
+  -- Filtres de messages du tchat (Modules/Chat.lua) : appeles par Blizzard, invisibles sinon. Remove recoit la meme
+  -- enveloppe que Add (sinon le filtre ne serait jamais retire).
+  local filterWrap = setmetatable({}, { __mode = "k" })
+  local function WrapFilters(tbl, addKey, removeKey)
+    local add, remove = tbl and tbl[addKey], tbl and tbl[removeKey]
+    if type(add) ~= "function" or type(remove) ~= "function" then return end
+    tbl[addKey] = function(event, fn, ...)
+      if type(fn) == "function" and not filterWrap[fn] then
+        local key = Site()
+        if key then
+          local label = "Filter " .. tostring(event) .. " " .. key
+          local function finish(m0, ...)
+            T.acc[label] = (T.acc[label] or 0) + (count("count") - m0)
+            T.cnt[label] = (T.cnt[label] or 0) + 1
+            return ...
+          end
+          local w = function(...)   -- valeurs de retour transmises (masquer / reecrire le message)
+            if not T.on then return fn(...) end
+            return finish(count("count"), fn(...))
+          end
+          wrappers[w] = true
+          filterWrap[fn] = w
+        end
+      end
+      return add(event, filterWrap[fn] or fn, ...)
+    end
+    tbl[removeKey] = function(event, fn, ...) return remove(event, filterWrap[fn] or fn, ...) end
+  end
+  WrapFilters(_G, "ChatFrame_AddMessageEventFilter", "ChatFrame_RemoveMessageEventFilter")
+  WrapFilters(_G.ChatFrameUtil, "AddMessageEventFilter", "RemoveMessageEventFilter")
   for _, idx in ipairs(metas) do
     local orig = idx.HookScript
     if type(orig) == "function" then

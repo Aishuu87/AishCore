@@ -50,15 +50,25 @@ local function IsCombatLog(cf)
 end
 
 -- Toutes les fenetres (permanentes et temporaires : whispers en onglet)
-local function ForEachFrame(fn)
-  local seen = {}
-  for i = 1, (_G.NUM_CHAT_WINDOWS or 10) do
-    local cf = _G["ChatFrame" .. i]
-    if cf and not seen[cf] then seen[cf] = true; fn(cf) end
-  end
-  for _, name in ipairs(_G.CHAT_FRAMES or {}) do
-    local cf = _G[name]
-    if cf and not seen[cf] then seen[cf] = true; fn(cf) end
+-- Appele 20 fois par seconde (surveillant) : tables "deja vues" reutilisees, une par niveau d'imbrication
+local ForEachFrame
+do
+  local pool, depth = {}, 0
+  local NO_FRAMES = {}
+  function ForEachFrame(fn)
+    depth = depth + 1
+    local seen = pool[depth]
+    if not seen then seen = {}; pool[depth] = seen end
+    wipe(seen)
+    for i = 1, (_G.NUM_CHAT_WINDOWS or 10) do
+      local cf = _G["ChatFrame" .. i]
+      if cf and not seen[cf] then seen[cf] = true; fn(cf) end
+    end
+    for _, name in ipairs(_G.CHAT_FRAMES or NO_FRAMES) do
+      local cf = _G[name]
+      if cf and not seen[cf] then seen[cf] = true; fn(cf) end
+    end
+    depth = depth - 1
   end
 end
 Chat.ForEachFrame = ForEachFrame
@@ -145,6 +155,7 @@ local function StyleTab(cf, st, c)
   local tab = Part(cf, "Tab")
   if not tab then return end
   st.tab = tab
+  if Chat.HookTabClose then Chat.HookTabClose(tab, cf) end
   if c.styleTabs == false then return end
   local keep = { [tab.glow or false] = true, [tab.conversationIcon or false] = true }
   for _, r in ipairs({ tab:GetRegions() }) do
@@ -170,6 +181,8 @@ end
 -- Historique des messages envoyes (fleche haut / bas), garde d'un /reload a l'autre.
 -- Navigation a nous (OnArrowPressed) : celle du widget ne repond pas sur le tchat de Blizzard.
 -- Aucun champ ni hook de methode sur le cadre de saisie : HookScript (cote C) et table locale.
+local SetupHistory
+do
 local HIST_MAX = 50
 local histEB = setmetatable({}, { __mode = "k" })   -- eb -> { typed, idx, draft }
 local histSession = {}
@@ -234,7 +247,7 @@ local function HistArrow(self, key)
   end
 end
 
-local function SetupHistory(eb)
+function SetupHistory(eb)
   if eb.SetAltArrowKeyMode then eb:SetAltArrowKeyMode(false) end
   if histEB[eb] then return end
   histEB[eb] = {}
@@ -248,37 +261,199 @@ local function SetupHistory(eb)
     if On() and self.SetAltArrowKeyMode then self:SetAltArrowKeyMode(false) end
   end)
 end
+end   -- historique de saisie
 
--- Cadre de saisie : textures de Blizzard retirees, fond sombre et filet d'accent
-local function StyleEditBox(cf, st, c)
+-- Cadre de saisie : textures de Blizzard retirees ; fond (textures des Extra Barres), contour, position, fondu et
+-- curseur a nous. Cadres enfants a nous (fond, curseur) : les regions du cadre de saisie sont toutes a Blizzard.
+
+-- Blizzard peut reposer ses textures (atlas) apres coup : revu chaque seconde (sinon saisie de Blizzard jusqu'au /reload)
+local function StripEditBox(eb)
+  local again = false
+  for _, r in ipairs({ eb:GetRegions() }) do
+    if r.GetObjectType and r:GetObjectType() == "Texture" and r:GetTexture() ~= nil then
+      r:SetTexture(nil)
+      again = true
+    end
+  end
+  return again
+end
+
+local function EditBoxFont(eb, c)
+  local font = c.font or ns.FONT_FALLBACK
+  local cur, size = eb:GetFont()
+  if not size or Secret(size) or Secret(cur) then return end
+  if cur and cur:lower() == font:lower() then return end
+  eb:SetFont(font, size, "")
+  eb:SetShadowOffset(1, -1)
+  local header = eb.header or Part(eb, "Header")
+  if header and header.SetFont then header:SetFont(font, size, "") end
+end
+
+local function StyleEditBoxBg(st, c)
+  local holder = st.ebBg
+  if not holder then return end
+  local EB = ns.Modules and ns.Modules.ExtraBars
+  local tex = c.ebBgTexture or "solid"
+  local w, h = holder:GetWidth(), holder:GetHeight()
+  if c.styleEditBox == false or not (EB and EB.StyleBackground) or Secret(w) or Secret(h) or not w or w < 1 then
+    if holder.__bg then holder.__bg:Hide() end
+    return
+  end
+  local bs = c.ebBorderSize or 1
+  local bcol = c.ebBorderColor or { 1, 0.76, 0.25, 0.55 }
+  if c.ebBorderAccent ~= false then
+    local r, g, b = Accent()
+    bcol = { r, g, b, bcol[4] or 0.55 }
+  end
+  local pad = c.ebBgPad or 0
+  EB.StyleBackground(holder, {
+    bgEnabled = true, bgTexture = tex == "none" and "solid" or tex,
+    bgColor = tex == "none" and { 0, 0, 0, 0 } or (c.ebBgColor or { 0, 0, 0, 0.6 }),
+    bgPadX = pad, bgPadY = pad, bgEdge = tex == "solid" and 0 or 12,
+    bgBorderSize = bs, bgBorderColor = bcol, bgBorderPixel = true,
+  }, w, h, true)
+  if holder.__bg then holder.__bg:SetFrameLevel(holder:GetFrameLevel()) end
+end
+Chat.StyleEditBoxBg = StyleEditBoxBg
+
+-- Position : en bas (ancres de Blizzard) ou en haut, au-dessus des onglets horizontaux. Ancres d'origine relevees
+-- une fois puis retournees (haut <-> bas) ; reposees si Blizzard les change.
+local PlaceEditBox
+do
+local FLIP = { TOPLEFT = "BOTTOMLEFT", TOPRIGHT = "BOTTOMRIGHT", TOP = "BOTTOM",
+  BOTTOMLEFT = "TOPLEFT", BOTTOMRIGHT = "TOPRIGHT", BOTTOM = "TOP" }
+function PlaceEditBox(cf, st, c)
+  local eb = st.eb
+  if not eb then return end
+  if not st.ebPts then
+    st.ebPts = {}
+    for i = 1, eb:GetNumPoints() do
+      local p, rel, rp, x, y = eb:GetPoint(i)
+      if Secret(x) or Secret(y) then st.ebPts = nil; return end
+      st.ebPts[i] = { p, rel, rp, x or 0, y or 0 }
+    end
+  end
+  local top = On() and c.ebPosition == "top"
+  local dy = On() and (c.ebY or 0) or 0
+  local tabH = 0
+  if top and st.tab and c.tabLayout ~= "vertical" then
+    local tt, ct = st.tab:GetTop(), cf:GetTop()
+    if tt and ct and not Secret(tt) and not Secret(ct) and tt > ct then tabH = math.floor(tt - ct + 0.5) end
+  end
+  local want = {}
+  for i, pt in ipairs(st.ebPts) do
+    if top then
+      want[i] = { FLIP[pt[1]] or pt[1], pt[2], FLIP[pt[3]] or pt[3], pt[4], -pt[5] + tabH + dy }
+    else
+      want[i] = { pt[1], pt[2], pt[3], pt[4], pt[5] + dy }
+    end
+  end
+  -- deja en place : rien a refaire
+  local same = eb:GetNumPoints() == #want
+  for i = 1, same and #want or 0 do
+    local p, rel, rp, x, y = eb:GetPoint(i)
+    local w = want[i]
+    if Secret(x) or Secret(y) or p ~= w[1] or rel ~= w[2] or rp ~= w[3] or math.abs((x or 0) - w[4]) > 0.5
+      or math.abs((y or 0) - w[5]) > 0.5 then same = false end
+  end
+  if same then return end
+  eb:ClearAllPoints()
+  for _, w in ipairs(want) do eb:SetPoint(w[1], w[2], w[3], w[4], w[5]) end
+end
+end
+Chat.PlaceEditBox = PlaceEditBox
+
+-- Curseur de saisie a nous (barre fine dans la couleur d'accent, clignotante). Position : x de OnCursorChanged,
+-- dont l'origine (bord du cadre ou debut du texte, apres la marge de l'en-tete) est relevee curseur en position 0.
+local OnCaretMoved
+do
+local caretFromText   -- true : x compte depuis le debut du texte ; false : depuis le bord du cadre
+function OnCaretMoved(eb, x)
+  local st
+  for _, s in pairs(S) do if s.eb == eb then st = s; break end end
+  if not st or Secret(x) or type(x) ~= "number" then return end
+  local l = eb.GetTextInsets and eb:GetTextInsets() or 0
+  if Secret(l) then l = 0 end
+  local pos = eb.GetCursorPosition and eb:GetCursorPosition()
+  if pos == 0 and not Secret(pos) then caretFromText = math.abs(x) <= math.abs(x - l) end
+  st.caretX = (caretFromText ~= false) and (l + x) or x
+  st.caretT = GetTime()   -- clignotement repris a chaque deplacement
+end
+end
+
+local function UpdateCaret(st, c, eb)
+  local f = st.caretF
+  local l, r = eb:GetTextInsets()
+  if Secret(l) or not l then l = 0 end
+  -- saisie vide : debut du texte (pas toujours d'evenement de curseur a l'ouverture)
+  local txt = eb:GetText()
+  local cx = (not Secret(txt) and txt == "") and l or st.caretX
+  local show = c.ebCaret ~= false and c.styleEditBox ~= false and eb:IsShown() and eb:HasFocus() and cx
+  if not show then
+    if f and f:IsShown() then f:Hide() end
+    return
+  end
+  if not f then
+    f = CreateFrame("Frame", nil, eb)
+    f:SetFrameLevel(eb:GetFrameLevel() + 5)
+    f:EnableMouse(false)
+    f.t = f:CreateTexture(nil, "OVERLAY")
+    f.t:SetAllPoints()
+    f.t:SetColorTexture(1, 1, 1, 1)
+    st.caretF = f
+  end
+  local _, size = eb:GetFont()
+  if Secret(size) or not size then size = 14 end
+  local w = eb:GetWidth()
+  local maxX = (w and not Secret(w) and r and not Secret(r)) and (w - r) or cx
+  local x = math.max(0, math.min(cx, maxX))
+  if f.x ~= x or f.h ~= size then
+    f.x, f.h = x, size
+    f:ClearAllPoints()
+    f:SetPoint("LEFT", eb, "LEFT", x, 0)
+    f:SetSize(2, size + 2)
+  end
+  local ar, ag, ab = Accent()
+  f.t:SetVertexColor(ar, ag, ab, 1)
+  -- clignotement : allume 0,55 s, presque eteint 0,45 s
+  local ph = ((GetTime() - (st.caretT or 0)) % 1)
+  f:SetAlpha(ph < 0.55 and 1 or 0.15)
+  if not f:IsShown() then f:Show() end
+end
+
+local StyleEditBox
+do
+local ebHooked = setmetatable({}, { __mode = "k" })
+function StyleEditBox(cf, st, c)
   local eb = cf.editBox or Part(cf, "EditBox")
   if not eb then return end
   st.eb = eb
   SetupHistory(eb)
-  if c.styleEditBox == false then return end
-  for _, r in ipairs({ eb:GetRegions() }) do
-    if r ~= st.ebLine then StripTexture(r) end
+  if not ebHooked[eb] then
+    ebHooked[eb] = true
+    eb:HookScript("OnCursorChanged", function(self, x) if On() then OnCaretMoved(self, x) end end)
+    -- saisie classique (Blizzard cache / montre le cadre) : depart a 0, le fondu d'apparition part de la
+    eb:HookScript("OnShow", function(self)
+      if not On() or Cfg().ebFade == false then return end
+      for _, s in pairs(S) do if s.eb == self then s.ebA = 0; s.ebLin = 0 end end
+      self:SetAlpha(0)
+    end)
   end
+  PlaceEditBox(cf, st, c)
+  if c.styleEditBox == false then return end
+  StripEditBox(eb)
   if not st.ebBg then
-    local bg = CreateFrame("Frame", nil, eb, "BackdropTemplate")
+    local bg = CreateFrame("Frame", nil, eb)
     bg:SetPoint("TOPLEFT", eb, "TOPLEFT", 2, -4)
     bg:SetPoint("BOTTOMRIGHT", eb, "BOTTOMRIGHT", -2, 4)
     bg:SetFrameLevel(math.max(0, eb:GetFrameLevel() - 1))
-    bg:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
     bg:EnableMouse(false)
+    bg:SetScript("OnSizeChanged", function() StyleEditBoxBg(st, Cfg()) end)
     st.ebBg = bg
   end
-  local r, g, b = Accent()
-  st.ebBg:SetBackdropColor(0, 0, 0, 0.6)
-  st.ebBg:SetBackdropBorderColor(r, g, b, 0.55)
-  local font = c.font or ns.FONT_FALLBACK
-  local _, size = eb:GetFont()
-  if size and not Secret(size) then
-    eb:SetFont(font, size, "")
-    eb:SetShadowOffset(1, -1)
-    local header = eb.header or Part(eb, "Header")
-    if header and header.SetFont then header:SetFont(font, size, "") end
-  end
+  StyleEditBoxBg(st, c)
+  EditBoxFont(eb, c)
+end
 end
 
 -- Taille enregistree par Blizzard pour la fenetre (jamais relue sur le widget : on la remplace)
@@ -374,12 +549,87 @@ end
 -------------------------------------------------------------------------------------------------------------------
 local TS_GAP = 6
 local TS_COLOR = { 0.62, 0.62, 0.62 }
+local function TsColor(c)   -- couleur de l'horodatage (reglage, gris par defaut)
+  local t = c.timestampColor or TS_COLOR
+  return t[1] or 0.62, t[2] or 0.62, t[3] or 0.62, t[4] or 1
+end
 local HOVER_IN, HOVER_OUT = 0.3, 0.9   -- fondu du survol (secondes)
 local function Smooth(x)
   x = math.max(0, math.min(1, x))
   return x * x * (3 - 2 * x)
 end
 Chat._Smooth = Smooth
+local function OutCubic(x)
+  x = math.max(0, math.min(1, x))
+  local y = 1 - x
+  return 1 - y * y * y
+end
+
+-- Heure d'une entree de l'historique du widget (base GetTime). Lignes remises depuis l'Historique : heure d'origine,
+-- gardee a part (jamais ecrite dans l'entree de Blizzard).
+local replayTs = setmetatable({}, { __mode = "k" })
+local function EntryTs(e)
+  local ts = replayTs[e]
+  if ts then return ts end
+  ts = e.timestamp
+  if Secret(ts) or type(ts) ~= "number" then return nil end
+  return ts
+end
+
+-- Icones dans le texte (|T / |A) : avec un interligne, le jeu les place en haut de la ligne, au-dessus du texte.
+-- Decalage vertical ajoute a l'affichage (icones sans decalage propre seulement : refaire est sans effet).
+local function FixIcons(t, dy)
+  local function Fix(kind, body)
+    local lead = ""
+    if body:sub(1, 1) == ":" then lead, body = ":", body:sub(2) end   -- |A:atlas:h:w...|a
+    local p = {}
+    for v in (body .. ":"):gmatch("([^:]*):") do p[#p + 1] = v end
+    if #p < 1 or (p[5] and p[5] ~= "" and p[5] ~= "0") then return nil end
+    local h = (p[2] and p[2] ~= "") and p[2] or "0"
+    p[2], p[3], p[4], p[5] = h, (p[3] and p[3] ~= "") and p[3] or h, (p[4] and p[4] ~= "") and p[4] or "0", tostring(dy)
+    return kind .. lead .. table.concat(p, ":") .. (kind == "|T" and "|t" or "|a")
+  end
+  t = t:gsub("|T([^|]-)|t", function(b) return Fix("|T", b) end)
+  t = t:gsub("|A([^|]-)|a", function(b) return Fix("|A", b) end)
+  return t
+end
+Chat._FixIcons = FixIcons
+
+-- Liens web, a l'affichage (aucun filtre : cf. docs/CHAT.md) : adresse -> lien "garrmission:AishCore:url:..." (type de
+-- lien natif, ignore par le jeu quand l'id n'est pas un nombre) ; clic -> fenetre de copie (hook de SetItemRef).
+-- Seul le texte hors liens existants (objets, joueurs...) est lu : refaire est sans effet.
+local URL_PREFIX = "garrmission:AishCore:url:"
+local Linkify
+do
+  local URL_COLOR = "|cff6fb7ff"
+  local URL_CHARS = "[%w%-%._~:/%?#%[%]@!%$&'%*%+,;=%%]"
+  local function Wrap(m)
+    local url, trail = m:match("^(.-)([%.,!%?;:'%]%)]*)$")
+    if not url or url == "" then return m end
+    return URL_COLOR .. "|H" .. URL_PREFIX .. url .. "|h[" .. url .. "]|h|r" .. trail
+  end
+  local function Segment(seg)
+    seg = seg:gsub("https?://" .. URL_CHARS .. "+", Wrap)
+    seg = seg:gsub("%f[%S]www%." .. URL_CHARS .. "+", function(m)
+      if m:find("://", 1, true) then return m end
+      return Wrap(m)
+    end)
+    return seg
+  end
+  function Linkify(t)
+    if not (t:find("http", 1, true) or t:find("www.", 1, true)) then return t end
+    local parts, cur = {}, 1
+    while true do
+      local a, b = t:find("|H.-|h.-|h", cur)
+      if not a then parts[#parts + 1] = Segment(t:sub(cur)); break end
+      parts[#parts + 1] = Segment(t:sub(cur, a - 1))
+      parts[#parts + 1] = t:sub(a, b)
+      cur = b + 1
+    end
+    return table.concat(parts)
+  end
+end
+Chat._Linkify = Linkify
 
 function Chat.EnsureLayer(cf, st)
   if st.layer then st.layer:Show(); return st.layer end
@@ -462,7 +712,7 @@ local function LayoutRows(cf, st, c, tsOn)
     row.gA = nil
     row.m:SetColorTexture(cr, cg, cb, ca)
     row.ts:SetFont(st.font or ns.FONT_FALLBACK, st.size or 14, st.flags or "")
-    row.ts:SetTextColor(TS_COLOR[1], TS_COLOR[2], TS_COLOR[3])
+    row.ts:SetTextColor(TsColor(c))
     if c.shadow ~= false then
       local o = c.shadowOffset or 1
       row.ts:SetShadowColor(0, 0, 0, c.shadowAlpha or 0.9)
@@ -556,11 +806,26 @@ local function ShowOurHidden(st)
 end
 Chat._ShowOurHidden = ShowOurHidden
 
+-- Texte d'une ligne reecrit (canaux courts, liens web, icones recentrees). Fait chaque image et dans le hook de
+-- RefreshDisplay : Blizzard y repose le texte d'origine, qui s'affichait une image (flicker, molette en bas du tchat).
+local function RewriteLine(c, row, line, t, iconDy)
+  if Secret(t) or type(t) ~= "string" or t == "" or t == row.shortOut then return end
+  if not (c.shortChannels ~= false or iconDy ~= 0 or c.webLinks ~= false) then return end
+  local out = t
+  if c.shortChannels ~= false then out = Shorten(out) end
+  if c.webLinks ~= false then out = Linkify(out) end
+  if iconDy ~= 0 and out:find("|[TA]") then out = FixIcons(out, iconDy) end
+  if out ~= t then line:SetText(out) end
+  row.shortOut = out
+end
+
 -- Chaque image : ombre et heure de chaque ligne visible. Renvoie l'alpha de la ligne la plus visible (fondu du panneau)
+local DEFAULT_ROW_COL = { 0, 0, 0, 0.55 }
 local function UpdateLines(cf, st, c, bgAlpha)
   local lines = cf.visibleLines
   if type(lines) ~= "table" or not st.layer then return 1 end
   local perLine = c.bgStyle == "shadow"
+  local iconDy = -math.floor((c.spacing or 2) + 0.5)
   local tsOn = c.timestamps == true
   local fmt = c.timestampFormat or "%H:%M"
   -- alpha de la colonne (option "seulement au survol")
@@ -602,7 +867,7 @@ local function UpdateLines(cf, st, c, bgAlpha)
   local getEntry = hb and hb.GetEntryAtIndex
   local now, nowG = time(), GetTime()
   local maxA = 0
-  local col = st.col or { 0, 0, 0, 0.55 }
+  local col = st.col or DEFAULT_ROW_COL
   -- Le widget garde des lignes au-dela du haut de la zone de texte, a alpha 0 : ignorees (sinon le survol les
   -- revelait au-dessus du tchat, sous les onglets)
   local fsc = cf.FontStringContainer
@@ -624,16 +889,12 @@ local function UpdateLines(cf, st, c, bgAlpha)
     if inside then
       local t = line:GetText()
       if Secret(t) or (type(t) == "string" and t ~= "") then
-        -- noms de canaux courts (texte reposé par Blizzard a chaque rafraichissement : refait a chaque changement)
-        if c.shortChannels ~= false and not Secret(t) and t ~= row.shortOut then
-          local short = Shorten(t)
-          if short ~= t then line:SetText(short) end
-          row.shortOut = short
-        end
+        -- noms de canaux courts, icones recentrees (texte reposé par Blizzard a chaque rafraichissement : refait a
+        -- chaque changement)
+        RewriteLine(c, row, line, t, iconDy)
         if getEntry then
           local ok, e = pcall(getEntry, hb, off + k)
-          ts = ok and type(e) == "table" and e.timestamp
-          if Secret(ts) or type(ts) ~= "number" then ts = nil end
+          ts = ok and type(e) == "table" and EntryTs(e) or nil
         end
         -- alpha de la ligne tenu ici (sauf pendant son animation d'arrivee)
         local anim = st.lineAnims and st.lineAnims[line]
@@ -681,31 +942,128 @@ local function UpdateLines(cf, st, c, bgAlpha)
   return maxA
 end
 
--- Animations : poussee du conteneur de lignes et arrivee de la ligne du bas, jouees a l'envers (decalage -> 0)
+-- Animations : arrivee de la ligne du bas (Translation + Alpha jouees a l'envers, decalage -> 0)
 local function EnsureAnims(cf, st)
-  if st.anim ~= nil then return st.anim end
-  st.anim = false
-  local fsc = cf.FontStringContainer
-  if not (fsc and fsc.CreateAnimationGroup) then return false end
-  local ag = fsc:CreateAnimationGroup()
-  local tr = ag:CreateAnimation("Translation")
-  tr:SetSmoothing("IN")   -- joue a l'envers : depart rapide, arrivee douce
-  st.anim = { ag = ag, tr = tr, h = 0 }
-  if st.layer then   -- ombres et horodatage suivent la poussee
-    st.anim.ag2 = st.layer:CreateAnimationGroup()
-    st.anim.tr2 = st.anim.ag2:CreateAnimation("Translation")
-    st.anim.tr2:SetSmoothing("IN")
+  if not st.lineAnims then st.lineAnims = setmetatable({}, { __mode = "k" }) end
+  return true
+end
+
+local Anim = {}   -- poussee et glissement (une seule locale : limite des 200 du chunk)
+-- Poussee douce et glissement d'arrivee : par les ancres des lignes, pas par une animation. Une Translation ne
+-- deplace ni les icones du texte (|T) ni les morceaux de BattleTag, qui restaient sur place pendant que le texte
+-- glissait. Poussee : les lignes ancrees au conteneur (celle du bas, les autres lui sont chainees) sont descendues
+-- de `h` puis remontees ; ombres et heures, ancrees aux lignes, suivent. Glissement : la ligne du bas part de la
+-- gauche ; ce qui lui est ancre (ligne du dessus, son ombre, son heure) est compense, seul son texte glisse.
+function Anim.Apply(st)
+  local push, slide = st.push, st.slide
+  local pOff = push and push.cur or 0
+  local sx = slide and slide.cur or 0
+  local sLine = slide and slide.line
+  if push then
+    for _, pt in ipairs(push.pts) do
+      pt[1]:SetPoint(pt[2], pt[3], pt[4], pt[5] - (pt[1] == sLine and sx or 0), pt[6] - pOff)
+    end
   end
-  st.lineAnims = setmetatable({}, { __mode = "k" })
-  return st.anim
+  if slide then
+    local pushed = push and push.line == sLine
+    for _, pt in ipairs(slide.own) do
+      if not (pushed and pt.ext) then pt[1]:SetPoint(pt[2], pt[3], pt[4], pt[5] - sx, pt[6]) end
+    end
+    for _, pt in ipairs(slide.deps) do pt[1]:SetPoint(pt[2], pt[3], pt[4], pt[5] + sx, pt[6]) end
+  end
+end
+
+-- Remise des ancres d'origine (nouveau glissement, module coupe)
+function Anim.Reset(st, keepPush)
+  if st.slide then st.slide.cur = 0 end
+  if st.push and not keepPush then st.push.cur = 0 end
+  Anim.Apply(st)
+  st.slide = nil
+  if not keepPush then st.push = nil end
+end
+
+do
+local function PushPoints(cf)
+  local lines = cf.visibleLines
+  if type(lines) ~= "table" or not lines[1] then return nil end
+  local isLine = {}
+  for _, l in ipairs(lines) do isLine[l] = true end
+  local out = {}
+  for _, l in ipairs(lines) do
+    for i = 1, l:GetNumPoints() do
+      local p, rel, rp, x, y = l:GetPoint(i)
+      if Secret(x) or Secret(y) then return nil end
+      if not isLine[rel] then out[#out + 1] = { l, p, rel, rp, x or 0, y or 0 } end
+    end
+  end
+  return #out > 0 and out or nil
+end
+
+function Anim.StartPush(cf, st, h, dur)
+  local push = st.push
+  local lines = cf.visibleLines
+  if push and lines and lines[1] == push.line then
+    h = h + push.h * (1 - OutCubic(push.t / push.dur))   -- poussee en cours : son reste s'ajoute
+  else
+    local pts = PushPoints(cf)
+    if not pts then st.push = nil; return end
+    push = { pts = pts, line = lines[1] }
+  end
+  push.h, push.t, push.dur, push.cur = h, 0, dur, h
+  st.push = push
+end
+
+-- A appeler apres Anim.Reset(st, true) : ancres de la ligne et de ce qui lui est ancre relues a l'origine
+function Anim.StartSlide(cf, st, off, dur)
+  local lines = cf.visibleLines
+  local line = type(lines) == "table" and lines[1]
+  if not line then return end
+  local isLine = {}
+  for _, l in ipairs(lines) do isLine[l] = true end
+  local own, deps = {}, {}
+  for i = 1, line:GetNumPoints() do
+    local p, rel, rp, x, y = line:GetPoint(i)
+    if Secret(x) or Secret(y) then return end
+    own[#own + 1] = { line, p, rel, rp, x or 0, y or 0, ext = not isLine[rel] }
+  end
+  local function Scan(obj)
+    if not obj then return end
+    for i = 1, obj:GetNumPoints() do
+      local p, rel, rp, x, y = obj:GetPoint(i)
+      if rel == line and not (Secret(x) or Secret(y)) then deps[#deps + 1] = { obj, p, rel, rp, x or 0, y or 0 } end
+    end
+  end
+  for _, l in ipairs(lines) do if l ~= line then Scan(l) end end
+  for _, row in ipairs(st.rows or {}) do Scan(row.l); Scan(row.r); Scan(row.ts) end
+  st.slide = { line = line, own = own, deps = deps, off = off, t = 0, dur = dur, cur = off }
+end
+end
+
+-- Chaque image ; fin : ancres d'origine reposees. Lignes refaites par le widget entre-temps : animation abandonnee.
+function Anim.Step(cf, st, elapsed)
+  local lines = cf.visibleLines
+  local l1 = lines and lines[1]
+  local push, slide = st.push, st.slide
+  if push and l1 ~= push.line then st.push, push = nil, nil end
+  if slide and l1 ~= slide.line then st.slide, slide = nil, nil end
+  if not (push or slide) then return end
+  for _, a in ipairs({ push, slide }) do
+    a.t = a.t + elapsed
+    if a.t >= a.dur then
+      a.cur, a.done = 0, true
+    else
+      a.cur = (a == push and a.h or a.off) * (1 - OutCubic(a.t / a.dur))
+    end
+  end
+  Anim.Apply(st)
+  if push and push.done then st.push = nil end
+  if slide and slide.done then st.slide = nil end
 end
 
 local function LineAnim(st, line)
   local a = st.lineAnims[line]
   if a then return a end
   local ag = line:CreateAnimationGroup()
-  local tr = ag:CreateAnimation("Translation")
-  tr:SetSmoothing("IN")
   local al = ag:CreateAnimation("Alpha")
   al:SetFromAlpha(1)
   al:SetToAlpha(0)
@@ -713,7 +1071,7 @@ local function LineAnim(st, line)
   -- En fin d'animation, l'alpha revient a celui d'avant l'animation : celui de l'ancienne ligne du bas (0 si elle
   -- avait disparu en fondu), que Blizzard ne repose pas -> la ligne la plus recente restait invisible jusqu'au survol.
   ag:SetScript("OnFinished", function() if On() then line:SetAlpha(1) end end)
-  a = { ag = ag, tr = tr, al = al }
+  a = { ag = ag, al = al }
   st.lineAnims[line] = a
   return a
 end
@@ -751,24 +1109,25 @@ local function SeedLog(cf, st)
   for i = n, 1, -1 do   -- index 1 = plus recent
     local ok, e = pcall(getEntry, hb, i)
     if ok and type(e) == "table" then
-      local ts = e.timestamp
-      local t = (type(ts) == "number" and not Secret(ts)) and (now - math.floor(nowG - ts + 0.5)) or now
+      local ts = EntryTs(e)
+      local t = ts and (now - math.floor(nowG - ts + 0.5)) or now
       LogMessage(st, e.message, e.r, e.g, e.b, t)
     end
   end
 end
 
+local replaying   -- heure d'origine (time()) de la ligne d'Historique en cours de remise
 local function OnMessage(cf, msg, r, g, b, typeID)
   local st = S[cf]
-  if st then LogMessage(st, msg, r, g, b) end
-  if not st or not st.skinned or not On() then return end
+  if st then LogMessage(st, msg, r, g, b, replaying) end
+  if replaying or not st or not st.skinned or not On() then return end
   -- message envoye par soi (reponse a un contact) : alerte de l'onglet arretee, meme sans l'ouvrir
   local wi, bi = InformIDs()
   if typeID and not Secret(typeID) and (typeID == wi or typeID == bi) then
     st.unread = nil
     st.ackAlert = true
   -- nouveau message dans un onglet non affiche (hors General) : alerte a nous, en plus du drapeau de Blizzard
-  elseif cf ~= _G.DEFAULT_CHAT_FRAME and not cf:IsVisible() then
+  elseif cf ~= _G.DEFAULT_CHAT_FRAME and not cf:IsVisible() and not st.muted then
     st.unread = true
   end
   local c = Cfg()
@@ -776,29 +1135,13 @@ local function OnMessage(cf, msg, r, g, b, typeID)
   if not cf:IsVisible() then return end
   local off = cf.GetScrollOffset and cf:GetScrollOffset()
   if off and (Secret(off) or off ~= 0) then return end
-  local anim = EnsureAnims(cf, st)
-  if not anim then return end
+  EnsureAnims(cf, st)
   local dur = math.max(0.05, c.animDuration or 0.3)
+  Anim.Reset(st, true)   -- glissement precedent annule avant de relire les ancres
   if c.animPush ~= false then
     local _, size = cf:GetFont()
     if Secret(size) or not size then size = 14 end
-    local h = size + (c.spacing or 2)
-    if anim.ag:IsPlaying() then
-      local p = anim.tr:GetSmoothProgress() or 0
-      if Secret(p) then p = 0 end
-      h = h + anim.h * math.max(0, math.min(1, p))
-      anim.ag:Stop()
-    end
-    anim.h = h
-    anim.tr:SetOffset(0, -h)
-    anim.tr:SetDuration(dur)
-    anim.ag:Play(true)
-    if anim.ag2 then
-      anim.ag2:Stop()
-      anim.tr2:SetOffset(0, -h)
-      anim.tr2:SetDuration(dur)
-      anim.ag2:Play(true)
-    end
+    Anim.StartPush(cf, st, size + (c.spacing or 2), dur)
   end
   if c.animIn ~= false then
     local lines = cf.visibleLines
@@ -806,12 +1149,12 @@ local function OnMessage(cf, msg, r, g, b, typeID)
     if line and line.CreateAnimationGroup then
       local a = LineAnim(st, line)
       a.ag:Stop()
-      a.tr:SetOffset(-(c.animOffset or 18), 0)
-      a.tr:SetDuration(dur)
       a.al:SetDuration(dur)
       a.ag:Play(true)
+      Anim.StartSlide(cf, st, c.animOffset or 18, dur)
     end
   end
+  Anim.Apply(st)
 end
 
 -- Alpha des lignes repose juste apres chaque rafraichissement du widget (hook de RefreshDisplay), avant l'affichage
@@ -820,9 +1163,14 @@ function HoldAlphas(cf)   -- declaree avant UpdateLines
   local st = S[cf]
   if not (st and st.skinned and On()) then return end
   local c = Cfg()
-  if c.fade == false then return end
   local lines = cf.visibleLines
   if type(lines) ~= "table" then return end
+  local iconDy = -math.floor((c.spacing or 2) + 0.5)
+  for k, line in ipairs(lines) do
+    local row = st.rows and st.rows[k]
+    if row and line:IsShown() then RewriteLine(c, row, line, line:GetText(), iconDy) end
+  end
+  if c.fade == false then return end
   local hA = st.hoverA or 0
   local off = cf.GetScrollOffset and cf:GetScrollOffset()
   if Secret(off) or type(off) ~= "number" then off = 0 end
@@ -844,8 +1192,7 @@ function HoldAlphas(cf)   -- declaree avant UpdateLines
           local ts
           if getEntry then
             local ok, e = pcall(getEntry, hb, off + k)
-            ts = ok and type(e) == "table" and e.timestamp
-            if Secret(ts) or type(ts) ~= "number" then ts = nil end
+            ts = ok and type(e) == "table" and EntryTs(e) or nil
           end
           SetLineAlpha(st, line, LineWant(c, ts, nowG, hA))
         end
@@ -874,6 +1221,8 @@ local function SkinFrame(cf)
     hooksecurefunc(cf, "RefreshDisplay", HoldAlphas)
   end
   StyleTab(cf, st, c)
+  st.isCombat = combat
+  Chat.ApplyMute(cf, st, c)   -- definie plus bas (onglets)
   if combat then st.skinned = true; return end
   if c.bgStyle ~= "blizzard" then
     for _, suf in ipairs(BG_TEXTURES) do StripTexture(Part(cf, suf)) end
@@ -905,7 +1254,13 @@ function Chat.ApplySettings()
         if st.copyBtn then st.copyBtn:Hide() end
         if st.jumpBtn then st.jumpBtn:Hide() end
         if st.ebBg then st.ebBg:Hide() end
-        if st.eb and st.ebA then st.eb:SetAlpha(1); st.ebA = nil end
+        if st.eb and st.ebA then st.eb:SetAlpha(1); st.ebA, st.ebLin = nil, nil end
+        if st.eb and st.ebMouse == false then pcall(st.eb.EnableMouse, st.eb, true); st.ebMouse = nil end
+        if st.eb then PlaceEditBox(cf, st, Cfg()) end   -- module coupe : ancres de Blizzard
+        if st.caretF then st.caretF:Hide() end
+        if st.tab then Chat.UnmuteTab(st.tab) end
+        if st.tab and st.tab.conversationIcon then st.tab.conversationIcon:SetAlpha(1) end
+        if st.push or st.slide then Anim.Reset(st) end
         if st.bg then st.bg:SetAlpha(1) end
         if st.layer then st.layer:Hide() end
         ShowOurHidden(st)
@@ -934,7 +1289,14 @@ function Chat.ApplySettings()
   end
   for _, n in ipairs(GLOBAL_BUTTONS) do SetHidden(_G[n], c.hideButtons ~= false) end
   ForEachFrame(SkinFrame)
-  ForEachFrame(function(cf) local st = S[cf]; if st and st.ebBg then st.ebBg:SetShown(c.styleEditBox ~= false) end end)
+  ForEachFrame(function(cf)
+    local st = S[cf]
+    if st and st.ebBg then
+      st.ebBg:SetShown(c.styleEditBox ~= false)
+      StyleEditBoxBg(st, c)
+    end
+    if st and st.eb then PlaceEditBox(cf, st, c) end
+  end)
   if Chat.LayoutVBar then Chat.LayoutVBar() end
 end
 
@@ -1030,6 +1392,78 @@ local function TabText(tab)
   return tab and (tab.Text or Part(tab, "Text"))
 end
 
+-- Texte coupe a `avail` px avec un simple "." (au lieu des "..." du jeu, qui mangent la place). Texte avec codes : tel quel.
+local FitText, FitBlizzardTab
+do
+local function TextWidth(fs)
+  local w = fs.GetUnboundedStringWidth and fs:GetUnboundedStringWidth() or fs:GetStringWidth()
+  if Secret(w) then return nil end
+  return w
+end
+function FitText(fs, text, avail)
+  fs:SetText(text)
+  if type(text) ~= "string" or Secret(text) or text:find("|", 1, true) then return text end
+  local w = TextWidth(fs)
+  if not w or w <= avail then return text end
+  local chars = {}
+  for ch in text:gmatch("[%z\1-\127\194-\244][\128-\191]*") do chars[#chars + 1] = ch end
+  for n = #chars - 1, 1, -1 do
+    local s = table.concat(chars, "", 1, n):gsub("%s+$", "") .. "."
+    fs:SetText(s)
+    local sw = TextWidth(fs)
+    if sw and sw <= avail then return s end
+  end
+  return fs:GetText()
+end
+Chat.FitText = FitText
+
+-- Nom d'un onglet de Blizzard : Blizzard le coupe avec "..." a une largeur prevue pour ses textures (retirees ici).
+-- Refait sur toute la largeur de l'onglet, avec un peu de debord permis. Nom repose par Blizzard : repris.
+local TAB_FIT_TOL = 6
+function FitBlizzardTab(st, c)
+  local fs = TabText(st.tab)
+  if not (fs and fs.GetText) then return end
+  local txt = fs:GetText()
+  if Secret(txt) or type(txt) ~= "string" then return end
+  if txt ~= st.tabFitOut then st.tabFitSrc = txt; st.tabFitKey = nil end
+  local tw = st.tab:GetWidth()
+  if Secret(tw) or not tw or tw < 1 then return end
+  local avail = math.floor(tw + TAB_FIT_TOL)
+  -- Appele a chaque image : comparaison des valeurs, sans construire de chaine (garbage continu sinon)
+  local fw = fs:GetWidth()
+  if Secret(fw) then fw = nil end
+  local font, size = c.tabFont or "", c.tabFontSize or 12
+  if st.tabFitKey and fw == st.tabFitA and avail == st.tabFitA and font == st.tabFitF and size == st.tabFitS then
+    return
+  end
+  fs:SetWidth(avail)
+  local out = FitText(fs, st.tabFitSrc, avail)
+  if fs:GetText() ~= out then fs:SetText(out) end
+  st.tabFitOut = out
+  st.tabFitKey, st.tabFitA, st.tabFitF, st.tabFitS = true, avail, font, size
+end
+end
+
+-- Onglets perso (crees par le joueur, hors Groupe et chuchotements) en sourdine : lueur de Blizzard rendue
+-- invisible par la couleur (son clignotement ne joue que sur l'alpha), aucune alerte a nous.
+local function ApplyMute(cf, st, c)
+  local tab = st.tab
+  local glow = tab and tab.glow
+  st.muted = (c.tabMuteCustom == true and Chat.TabKind(cf) == "custom") or nil
+  if glow and glow.SetVertexColor then
+    if st.muted then glow:SetVertexColor(1, 1, 1, 0); st.glowMuted = true
+    elseif st.glowMuted then glow:SetVertexColor(1, 1, 1, 1); st.glowMuted = nil end
+  end
+  if st.muted then st.unread = nil end
+end
+Chat.ApplyMute = ApplyMute
+
+function Chat.UnmuteTab(tab)
+  local glow = tab and tab.glow
+  if glow and glow.SetVertexColor then glow:SetVertexColor(1, 1, 1, 1) end
+  for _, st in pairs(S) do if st.tab == tab then st.muted, st.glowMuted = nil, nil end end
+end
+
 -- Couleur du texte d'un onglet de Blizzard (Blizzard la repose a chaque changement d'onglet : tenue chaque image)
 local function ColorBlizzardTab(cf, st, c, sel)
   local tab = st.tab
@@ -1123,6 +1557,7 @@ local function TabKind(cf)
   end
   return "custom"
 end
+Chat.TabKind = TabKind
 
 local function NewVButton(i)
   local b = CreateFrame("Button", "AishCoreChatTab" .. i, vbar, "SecureActionButtonTemplate")
@@ -1206,11 +1641,30 @@ local function NewVButton(i)
     end
   end)
   b:HookScript("OnLeave", function() GameTooltip:Hide() end)
+  b:HookScript("OnMouseUp", function(self, button) if self.cf then Chat.TryCloseTab(self.cf, button) end end)
   return b
 end
 
+-- Onglet du journal de combat : Blizzard lui a reparente sa barre de filtres ("Moi", "Que m'est-il arrive ?"...)
+-- pour qu'elle suive son alpha. Cache sans toucher a son alpha ni a la souris de ses enfants : ses propres
+-- textures / texte a 0, souris de l'onglet seule coupee ; son alpha est tenu par EachFrameUpdate.
+local softTabs = {}
+local function SoftHideTab(tab, on)
+  for _, r in ipairs({ tab:GetRegions() }) do
+    if r == tab.glow then
+      if r.SetVertexColor then r:SetVertexColor(1, 1, 1, on and 0 or 1) end
+    elseif r.SetAlpha then
+      r:SetAlpha(on and 0 or 1)
+    end
+  end
+  tab:EnableMouse(not on)
+  softTabs[tab] = on or nil
+end
+
 local function ShowBlizzardTabs()
-  for tab in pairs(vHiddenTabs) do SetHidden(tab, false) end
+  for tab in pairs(vHiddenTabs) do
+    if softTabs[tab] then SoftHideTab(tab, false); tab:SetAlpha(1) else SetHidden(tab, false) end
+  end
   wipe(vHiddenTabs)
   local over = _G.GeneralDockManagerOverflowButton
   if over then SetHidden(over, false) end
@@ -1313,7 +1767,10 @@ function Chat.LayoutVBar()
     for _, t in ipairs(b.border) do t:SetShown(icon) end
     b.line:SetShown(false)
     b:Show()
-    if tab then SetHidden(tab, true); vHiddenTabs[tab] = true end
+    if tab then
+      if IsCombatLog(cf) then SoftHideTab(tab, true) else SetHidden(tab, true) end
+      vHiddenTabs[tab] = true
+    end
   end
   for i = #frames + 1, #vbtns do
     local b = vbtns[i]
@@ -1376,6 +1833,7 @@ Chat.NearLeftColumn = NearLeftColumn
 
 -- Onglet en alerte : drapeau de Blizzard (lecture seule) ou lueur de l'onglet affichee
 local function TabAlert(tab, st)
+  if st and st.muted then return false end   -- onglet perso en sourdine : jamais d'alerte
   if st and st.unread then return true end
   if not tab then return false end
   local glow = tab.glow
@@ -1444,7 +1902,10 @@ local function UpdateVBar(c, sel, show, elapsed)
           b.name:Hide()
         else
           b.icon:Hide(); b.ini:Hide()
-          b.name:SetText(label or "")
+          local vw = b.vis:GetWidth()
+          local shown = label or ""
+          if c.tabNoIcons and not Secret(shown) then shown = shown:gsub("|T.-|t", ""):gsub("|A.-|a", ""):gsub("^%s+", "") end
+          FitText(b.name, shown, math.max(10, ((not Secret(vw) and vw) or 90) - 12))
           b.name:Show()
         end
       end
@@ -1503,6 +1964,7 @@ local function EachFrameUpdate(elapsed)
   for cf, st in pairs(S) do
     if st.skinned then
       st.dt = elapsed
+      if st.push or st.slide then Anim.Step(cf, st, elapsed) end
       if st.unread and (cf == sel or cf:IsVisible()) then st.unread = nil end
       -- Saisie au repos (style "une saisie par onglet" : Blizzard la laisse affichee a 35 %) : cachee tant qu'on
       -- ne tape pas (Entree l'ouvre), survol compris ; alpha tenu ici (Blizzard le repose)
@@ -1514,14 +1976,26 @@ local function EachFrameUpdate(elapsed)
           typing = Secret(t) or (type(t) == "string" and t ~= "")
         end
         local target = typing and 1 or 0
-        local a = st.ebA or target
-        if a ~= target then
-          a = a + (target - a) * math.min(1, elapsed * 10)
-          if math.abs(a - target) < 0.01 then a = target end
+        -- fondu lineaire (duree reglable) adouci a l'affichage ; sans fondu : immediat
+        local lin = st.ebLin or target
+        if c.ebFade == false then
+          lin = target
+        elseif lin ~= target then
+          local step = elapsed / math.max(0.05, c.ebFadeDuration or 0.2)
+          lin = target > lin and math.min(target, lin + step) or math.max(target, lin - step)
         end
+        st.ebLin = lin
+        local a = Smooth(lin)
         st.ebA = a
         local cur = eb:GetAlpha()
         if Secret(cur) or math.abs(cur - a) > 0.005 then eb:SetAlpha(a) end
+        -- invisible : souris coupee, sinon elle bloque le survol et les clics de ce qui est dessous
+        local mouse = typing or a > 0.01
+        if st.ebMouse ~= mouse then st.ebMouse = mouse; pcall(eb.EnableMouse, eb, mouse) end
+        UpdateCaret(st, c, eb)
+      elseif eb then
+        st.ebLin, st.ebA = 0, 0   -- cache par Blizzard (saisie classique) : reapparaitra en fondu
+        if st.caretF and st.caretF:IsShown() then st.caretF:Hide() end
       end
       if st.layer and cf:IsVisible() then
         local bgA = st.bg and st.bg._alpha or 1
@@ -1534,12 +2008,26 @@ local function EachFrameUpdate(elapsed)
       end
       -- onglets seulement au survol (Blizzard repose leur alpha : tenu ici) ; dock en barre verticale : onglets caches
       local tab = st.tab
-      if tab and c.styleTabs ~= false and not (vertical and vDocked[cf]) then ColorBlizzardTab(cf, st, c, sel) end
-      if tab and not (vertical and vDocked[cf]) then
-        if c.tabsHover then
-          -- onglet qui clignote (nouveau message, nouvel onglet de whisper) : reste visible
+      if tab and c.styleTabs ~= false and not (vertical and vDocked[cf]) then
+        ColorBlizzardTab(cf, st, c, sel)
+        FitBlizzardTab(st, c)
+      end
+      -- pictogramme de conversation de Blizzard (bonhomme des contacts Battle.net...) : masque en option
+      local ci = tab and tab.conversationIcon
+      if ci and ci.SetAlpha then
+        local want = c.tabNoIcons and 0 or 1
+        local cur = ci:GetAlpha()
+        if Secret(cur) or cur ~= want then ci:SetAlpha(want) end
+      end
+      local soft = tab and softTabs[tab]
+      if tab and (soft or not (vertical and vDocked[cf])) then
+        if c.tabsHover or soft then
+          -- onglet qui clignote (nouveau message, nouvel onglet de whisper) : reste visible ; journal de combat
+          -- affiche : sa barre de filtres (enfant de l'onglet) visible au survol du tchat
           local alert = cf ~= sel and Chat.TabAlert(tab, st)
           local over = (cf.isDocked and dockNear) or (not cf.isDocked and st.tabNear) or alert
+            or (st.isCombat and cf == sel and st.hover)
+          if soft then over = (not c.tabsHover) or st.hover or dockNear end
           local target = over and 1 or 0
           local a = st.tabA or 1
           if a ~= target then
@@ -1573,6 +2061,65 @@ local function OverFrame(f, extL)
   return cx >= left - extL and cx <= left + width and cy >= bottom and cy <= bottom + height
 end
 
+-- Passage du surveillant (toutes les 0,05 s) pour chaque fenetre : fonction creee une fois (pas une closure par
+-- passage), valeurs du passage dans tk
+local tk, TickFrame = {}, nil
+function TickFrame(cf)
+  local c, vertical, vOver, dt, sel, ar, ag, ab = tk.c, tk.vertical, tk.vOver, tk.dt, tk.sel, tk.ar, tk.ag, tk.ab
+  local st = S[cf]
+  if not (st and st.skinned) then return end
+  local shown = cf:IsShown()
+  local eb = st.eb
+  local focus = eb and eb.HasFocus and eb:HasFocus()
+  -- zone survolee : fenetre + colonne d'horodatage a gauche, onglet, saisie ; puis delai avant de cacher
+  local ext = (c.timestamps and st.geo) and st.geo.ext or 0
+  local tabZone = st.tab and not (vertical and vDocked[cf]) and ns.IsFrameMouseOver(st.tab)
+  local mouse = shown and (OverFrame(cf, ext) or tabZone or (vertical and vDocked[cf] and vOver)) or false
+  local raw = mouse or (shown and focus) or false
+  local now = GetTime()
+  local hold = c.hoverHold or 1.5
+  if raw then st.lastHover = now end
+  if mouse then st.lastMouse = now end
+  local hover = raw or (shown and st.lastHover and (now - st.lastHover) < hold) or false
+  st.hover = hover
+  -- souris seule (sans la saisie)
+  st.mouseHover = mouse or (shown and st.lastMouse and (now - st.lastMouse) < hold) or false
+  -- horodatage "seulement au survol" : souris pres de sa colonne
+  if shown and c.timestamps and NearLeftColumn(cf, ext, 25) then st.lastTsNear = now end
+  st.tsNear = shown and st.lastTsNear and (now - st.lastTsNear) < hold or false
+  -- onglet d'une fenetre detachee : sa propre zone
+  if not cf.isDocked and st.tab and NearFrame(st.tab, 30) then st.lastTabNear = now end
+  st.tabNear = st.lastTabNear and (now - st.lastTabNear) < hold or false
+  -- fond au survol
+  if st.bg then
+    local target = (c.bgHover and not hover) and 0 or 1
+    local a = st.bg._alpha or 1
+    if a ~= target then
+      a = a + (target - a) * math.min(1, dt * 8)
+      if math.abs(a - target) < 0.01 then a = target end
+      st.bg._alpha = a
+    end
+  end
+  -- onglet actif
+  if st.tabLine then
+    local active = (cf == sel) or (not cf.isDocked and shown)
+    local tabHover = st.tab and ns.IsFrameMouseOver(st.tab)
+    st.tabLine:SetVertexColor(ar, ag, ab, 1)
+    st.tabLine:SetAlpha((c.styleTabs == false or (vertical and vDocked[cf])) and 0 or (active and 1 or (tabHover and 0.35 or 0)))
+  end
+  if st.copyBtn then
+    st.copyBtn:SetShown(shown and c.copyButton ~= false)
+    st.copyBtn:SetAlpha(hover and 1 or 0)
+  end
+  if st.jumpBtn then
+    local off = cf.GetScrollOffset and cf:GetScrollOffset()
+    local up = off and not Secret(off) and off > 0
+    st.jumpBtn:SetShown(shown and c.jumpButton ~= false and up and true or false)
+    st.jumpBtn:SetAlpha(1)
+    if up then st.jumpBtn.icon:SetVertexColor(ar, ag, ab) end
+  end
+end
+
 local tick, slowTick = 0, 0
 local watcher = CreateFrame("Frame")
 watcher:SetScript("OnUpdate", function(_, elapsed)
@@ -1594,15 +2141,21 @@ watcher:SetScript("OnUpdate", function(_, elapsed)
     CheckVBar(c)
     ForEachFrame(function(cf)
       local st = S[cf]
+      if st and st.skinned then ApplyMute(cf, st, c) end   -- onglet renomme / reglage change
       if not (st and st.skinned) then
         SkinFrame(cf)
-      elseif not IsCombatLog(cf) then
+      elseif not st.isCombat then
         -- Blizzard repose sa police (menu de l'onglet, changement de taille) : on reprend la notre
         local font, size, flags = WantedFont(cf, c)
         local cur, csize, cflags = cf:GetFont()
         if not (Secret(cur) or Secret(csize)) and (not cur or cur:lower() ~= font:lower()
           or math.abs((csize or 0) - size) > 0.5 or (cflags or "") ~= flags) then
           ApplyFont(cf, st, c)
+        end
+        -- saisie : textures ou police reposees par Blizzard, ancres changees, onglet deplace (position en haut)
+        if st.eb then
+          if c.styleEditBox ~= false then StripEditBox(st.eb); EditBoxFont(st.eb, c) end
+          PlaceEditBox(cf, st, c)
         end
       end
     end)
@@ -1617,61 +2170,91 @@ watcher:SetScript("OnUpdate", function(_, elapsed)
   local dockZone = vertical and vbar or _G.GENERAL_CHAT_DOCK
   if dockZone and NearFrame(dockZone, TOL) then Chat.lastTabsNear = now0 end
   Chat.tabsNearDock = Chat.lastTabsNear and (now0 - Chat.lastTabsNear) < hold0 or false
-  ForEachFrame(function(cf)
-    local st = S[cf]
-    if not (st and st.skinned) then return end
-    local shown = cf:IsShown()
-    local eb = st.eb
-    local focus = eb and eb.HasFocus and eb:HasFocus()
-    -- zone survolee : fenetre + colonne d'horodatage a gauche, onglet, saisie ; puis delai avant de cacher
-    local ext = (c.timestamps and st.geo) and st.geo.ext or 0
-    local tabZone = st.tab and not (vertical and vDocked[cf]) and ns.IsFrameMouseOver(st.tab)
-    local mouse = shown and (OverFrame(cf, ext) or tabZone or (vertical and vDocked[cf] and vOver)) or false
-    local raw = mouse or (shown and focus) or false
-    local now = GetTime()
-    local hold = c.hoverHold or 1.5
-    if raw then st.lastHover = now end
-    if mouse then st.lastMouse = now end
-    local hover = raw or (shown and st.lastHover and (now - st.lastHover) < hold) or false
-    st.hover = hover
-    -- souris seule (sans la saisie)
-    st.mouseHover = mouse or (shown and st.lastMouse and (now - st.lastMouse) < hold) or false
-    -- horodatage "seulement au survol" : souris pres de sa colonne
-    if shown and c.timestamps and NearLeftColumn(cf, ext, 25) then st.lastTsNear = now end
-    st.tsNear = shown and st.lastTsNear and (now - st.lastTsNear) < hold or false
-    -- onglet d'une fenetre detachee : sa propre zone
-    if not cf.isDocked and st.tab and NearFrame(st.tab, 30) then st.lastTabNear = now end
-    st.tabNear = st.lastTabNear and (now - st.lastTabNear) < hold or false
-    -- fond au survol
-    if st.bg then
-      local target = (c.bgHover and not hover) and 0 or 1
-      local a = st.bg._alpha or 1
-      if a ~= target then
-        a = a + (target - a) * math.min(1, dt * 8)
-        if math.abs(a - target) < 0.01 then a = target end
-        st.bg._alpha = a
+  tk.c, tk.vertical, tk.vOver, tk.dt, tk.sel, tk.ar, tk.ag, tk.ab = c, vertical, vOver, dt, sel, ar, ag, ab
+  ForEachFrame(TickFrame)
+end)
+
+-------------------------------------------------------------------------------------------------------------------
+-- Historique : journal de chaque fenetre permanente garde a la deconnexion (par personnage, AishaddonDB.chatLog),
+-- remis au chargement suivant par AddMessage (comme la ligne de zone). Heure d'origine : table replayTs (entree du
+-- widget -> heure), jamais ecrite dans l'entree. Noms Battle.net (jetons |K, propres a la session) : lignes ecartees.
+-------------------------------------------------------------------------------------------------------------------
+do
+local function CharKey()
+  local n, r = UnitFullName and UnitFullName("player")
+  if not r or r == "" then r = GetRealmName and GetRealmName() end
+  return (n or UnitName("player") or "?") .. "-" .. (r or "?")
+end
+
+function Chat.SaveHistory()
+  if type(AishaddonDB) ~= "table" then return end
+  local c = Cfg()
+  local key = CharKey()
+  local root = type(AishaddonDB.chatLog) == "table" and AishaddonDB.chatLog or {}
+  if not (On() and c.history ~= false) then
+    root[key] = nil
+    AishaddonDB.chatLog = next(root) and root or nil
+    return
+  end
+  local minT = time() - (c.historyHours or 24) * 3600
+  local maxN = c.historyLines or 200
+  local out = {}
+  for i = 1, (_G.NUM_CHAT_WINDOWS or 10) do
+    local cf = _G["ChatFrame" .. i]
+    local st = cf and S[cf]
+    if st and st.log and not IsCombatLog(cf) then
+      local lines = {}
+      for j = #st.log, 1, -1 do
+        local e = st.log[j]
+        if #lines >= maxN or (e.t or 0) < minT then break end
+        if not e.m:find("|K", 1, true) then table.insert(lines, 1, { m = e.m, r = e.r, g = e.g, b = e.b, t = e.t }) end
+      end
+      if #lines > 0 then out["ChatFrame" .. i] = lines end
+    end
+  end
+  root[key] = out
+  AishaddonDB.chatLog = root
+end
+
+-- Fenetre qui contient deja la derniere ligne gardee (tchat conserve par le client) : pas de doublon
+local function HasMessage(cf, msg)
+  local n = cf.GetNumMessages and cf:GetNumMessages()
+  if Secret(n) or type(n) ~= "number" then return false end
+  for i = 1, n do
+    local ok, m = pcall(cf.GetMessageInfo, cf, i)
+    if ok and not Secret(m) and m == msg then return true end
+  end
+  return false
+end
+
+function Chat.RestoreHistory()
+  if not On() or Cfg().history == false or type(AishaddonDB) ~= "table" then return end
+  local root = AishaddonDB.chatLog
+  local data = type(root) == "table" and root[CharKey()]
+  if type(data) ~= "table" then return end
+  local c = Cfg()
+  local now, nowG = time(), GetTime()
+  local minT = now - (c.historyHours or 24) * 3600
+  for name, lines in pairs(data) do
+    local cf = _G[name]
+    if cf and cf.AddMessage and not IsCombatLog(cf) and type(lines) == "table" and #lines > 0
+      and not HasMessage(cf, lines[#lines].m) then
+      local hb = cf.historyBuffer
+      for _, e in ipairs(lines) do
+        if type(e) == "table" and type(e.m) == "string" and type(e.t) == "number" and e.t >= minT then
+          replaying = e.t
+          local ok = pcall(cf.AddMessage, cf, e.m, e.r, e.g, e.b)
+          replaying = nil
+          if ok and hb and hb.GetEntryAtIndex then
+            local ok2, entry = pcall(hb.GetEntryAtIndex, hb, 1)
+            if ok2 and type(entry) == "table" then replayTs[entry] = nowG - (now - e.t) end
+          end
+        end
       end
     end
-    -- onglet actif
-    if st.tabLine then
-      local active = (cf == sel) or (not cf.isDocked and shown)
-      local tabHover = st.tab and ns.IsFrameMouseOver(st.tab)
-      st.tabLine:SetVertexColor(ar, ag, ab, 1)
-      st.tabLine:SetAlpha((c.styleTabs == false or (vertical and vDocked[cf])) and 0 or (active and 1 or (tabHover and 0.35 or 0)))
-    end
-    if st.copyBtn then
-      st.copyBtn:SetShown(shown and c.copyButton ~= false)
-      st.copyBtn:SetAlpha(hover and 1 or 0)
-    end
-    if st.jumpBtn then
-      local off = cf.GetScrollOffset and cf:GetScrollOffset()
-      local up = off and not Secret(off) and off > 0
-      st.jumpBtn:SetShown(shown and c.jumpButton ~= false and up and true or false)
-      st.jumpBtn:SetAlpha(1)
-      if up then st.jumpBtn.icon:SetVertexColor(ar, ag, ab) end
-    end
-  end)
-end)
+  end
+end
+end   -- Historique
 
 -------------------------------------------------------------------------------------------------------------------
 -- Fenetre de copie (historique d'une fenetre, ou lien web cliquable)
@@ -1689,7 +2272,7 @@ local function CopyFrame()
   f:SetScript("OnDragStart", f.StartMoving)
   f:SetScript("OnDragStop", f.StopMovingOrSizing)
   f:SetClampedToScreen(true)
-  f:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+  ns.SetPixelBackdrop(f, 1, WHITE)   -- contour d'1 pixel physique (net a toute echelle)
   f:SetBackdropColor(0.04, 0.04, 0.06, 0.95)
   f.title = f:CreateFontString(nil, "OVERLAY")
   f.title:SetFont(ns.FONT_FALLBACK, 12, "")
@@ -1708,17 +2291,29 @@ local function CopyFrame()
   eb:SetWidth(590)
   eb:SetHeight(330)   -- hauteur de depart : une EditBox multi-ligne de hauteur nulle n'affiche rien
   eb:SetScript("OnEscapePressed", function() f:Hide() end)
+  -- Defilement toujours borne a la plage reelle : la hauteur d'une EditBox multi-ligne suit son texte en differe, une
+  -- position calculee sur l'ancienne hauteur (texte precedent plus long) laissait la fenetre vide
+  local function ScrollTo(v)
+    sf:UpdateScrollChildRect()
+    sf:SetVerticalScroll(math.max(0, math.min(sf:GetVerticalScrollRange() or 0, v)))
+  end
+  f.ScrollTo = ScrollTo
   eb:SetScript("OnCursorChanged", function(_, _, y, _, h)
+    if f.stickBottom then return end   -- ouverture : calee en bas par OnSizeChanged
     local top = sf:GetVerticalScroll()
     local bottom = top + sf:GetHeight()
     y = -y
-    if y < top then sf:SetVerticalScroll(y) elseif y + h > bottom then sf:SetVerticalScroll(y + h - sf:GetHeight()) end
+    if y < top then ScrollTo(y) elseif y + h > bottom then ScrollTo(y + h - sf:GetHeight()) end
+  end)
+  -- Hauteur du texte connue : en bas a l'ouverture (jusqu'a ce que le joueur fasse defiler)
+  eb:SetScript("OnSizeChanged", function()
+    if f.stickBottom then ScrollTo(math.huge) end
   end)
   sf:SetScrollChild(eb)
   sf:EnableMouseWheel(true)
   sf:SetScript("OnMouseWheel", function(self, delta)
-    local max = math.max(0, eb:GetHeight() - self:GetHeight())
-    self:SetVerticalScroll(math.max(0, math.min(max, self:GetVerticalScroll() - delta * 40)))
+    f.stickBottom = false
+    ScrollTo(self:GetVerticalScroll() - delta * 40)
   end)
   f.sf, f.eb = sf, eb
   f:Hide()
@@ -1735,19 +2330,27 @@ local function OpenCopy(title, text, small, cf)
   if not pcall(f.eb.SetFont, f.eb, font, size, flags or "") then f.eb:SetFont(ns.FONT_FALLBACK, 12, "") end
   pcall(f.eb.SetShadowOffset, f.eb, 1, -1)
   pcall(f.eb.SetShadowColor, f.eb, 0, 0, 0, 1)
-  if f.eb.SetSpacing then pcall(f.eb.SetSpacing, f.eb, 2) end
+  -- Pas d'interligne : la surbrillance et le curseur d'une EditBox l'ignorent (selection decalee de 2 px par ligne)
+  if f.eb.SetSpacing then pcall(f.eb.SetSpacing, f.eb, 0) end
   local r, g, b = Accent()
   f:SetBackdropBorderColor(r, g, b, 0.8)
   f.title:SetTextColor(r, g, b)
   f.title:SetText(title)
   f:SetSize(small and 460 or 620, small and 70 or 380)
   f.eb:SetWidth(small and 430 or 590)
+  f.stickBottom = not small
+  f.sf:SetVerticalScroll(0)
   f.eb:SetText(text)
   f:Show()
   f.eb:SetFocus()
   f.eb:HighlightText()
   if small then f.sf:SetVerticalScroll(0) else
-    C_Timer.After(0, function() f.sf:SetVerticalScroll(math.max(0, f.eb:GetHeight() - f.sf:GetHeight())) end)
+    -- Filet si la hauteur ne change pas (meme texte) : recale apres la mise en page
+    f.ScrollTo(math.huge)
+    C_Timer.After(0, function() if f.stickBottom then f.ScrollTo(math.huge) end end)
+    C_Timer.After(0.1, function() if f.stickBottom then f.ScrollTo(math.huge) end end)
+    -- Ensuite le curseur reprend la main (fleches, clic dans le texte)
+    C_Timer.After(0.3, function() if f.stickBottom then f.ScrollTo(math.huge); f.stickBottom = false end end)
   end
 end
 
@@ -1755,11 +2358,20 @@ end
 -- icones retirees (une EditBox ne les affiche pas proprement). Chaque |r rend la couleur de la ligne.
 local function CopyLine(e, fmt)
   local m = e.m:gsub("|T.-|t", ""):gsub("|A.-|a", ""):gsub("|H.-|h(.-)|h", "%1")
+  -- Nom Battle.net (jeton protege |K...|k, illisible) : une EditBox qui en recoit un n'affiche plus RIEN
+  m = m:gsub("|K.-|k", "<Battle.net>"):gsub("|[Kk]", "")
   local col = string.format("|cff%02x%02x%02x", math.floor((e.r or 1) * 255 + 0.5),
     math.floor((e.g or 1) * 255 + 0.5), math.floor((e.b or 1) * 255 + 0.5))
   m = m:gsub("|r", "|r" .. col)
   return "|cff808080" .. date(fmt, e.t) .. "|r " .. col .. m .. "|r"
 end
+
+-- Lien web (cf. Linkify) : fenetre de copie, adresse selectionnee (le jeu ne peut pas ouvrir de navigateur)
+hooksecurefunc("SetItemRef", function(link)
+  if type(link) ~= "string" or Secret(link) or link:sub(1, #URL_PREFIX) ~= URL_PREFIX then return end
+  local url = link:sub(#URL_PREFIX + 1)
+  if url ~= "" then OpenCopy(L["CHAT_URL_TITLE"], url, true) end
+end)
 
 function Chat.ShowCopy(cf)
   local st = S[cf]
@@ -1777,7 +2389,9 @@ function Chat.ShowCopy(cf)
     if Secret(n) then n = 0 end
     for i = 1, n do
       local ok, msg = pcall(cf.GetMessageInfo, cf, i)
-      if ok and type(msg) == "string" and not Secret(msg) then out[#out + 1] = msg end
+      if ok and type(msg) == "string" and not Secret(msg) then
+        out[#out + 1] = (msg:gsub("|K.-|k", "<Battle.net>"):gsub("|[Kk]", ""))
+      end
     end
   end
   if #out == 0 or err then
@@ -2096,11 +2710,15 @@ local function MakeFilter(flag, rewrite)
 end
 
 -- Changements de canal lies a la zone (General, Commerce, Defense...) : remplaces par "Ancienne zone > Nouvelle"
+-- "Quitte le canal" en changeant de zone : YOU_LEFT d'un canal de zone, ou SUSPENDED (canal suspendu hors de sa
+-- zone, Defense locale...), masques par l'option dediee meme sans "Changements de zone"
 local function ChannelNoticeFilter(_, _, notice, _, _, _, _, _, zoneChannelID, ...)
-  if not On() or Cfg().cleanZone == false then return false end
+  if not On() then return false end
   if Secret(notice) or Secret(zoneChannelID) then return false end
-  if (notice == "YOU_CHANGED" or notice == "YOU_JOINED" or notice == "YOU_LEFT")
-    and type(zoneChannelID) == "number" and zoneChannelID ~= 0 then
+  local c = Cfg()
+  local zoneCh = type(zoneChannelID) == "number" and zoneChannelID ~= 0
+  if c.hideChannelLeave ~= false and (notice == "SUSPENDED" or (notice == "YOU_LEFT" and zoneCh)) then return true end
+  if c.cleanZone ~= false and zoneCh and (notice == "YOU_CHANGED" or notice == "YOU_JOINED" or notice == "YOU_LEFT") then
     return true
   end
   return false
@@ -2215,6 +2833,107 @@ function Chat.CreateGroupTab()
   StaticPopup_Show("AISHCORE_CHAT_RELOAD")
 end
 
+-------------------------------------------------------------------------------------------------------------------
+-- Fermeture d'un onglet de chuchotement par raccourci (touche + clic) : seule exception, avec FCF_OpenNewWindow, a la
+-- regle "aucun FCF_* a chaud". FCF_Close appele par l'addon contamine la fenetre fermee et le registre des fenetres de
+-- chuchotement, que Blizzard reutilise au whisper suivant ; ca n'echoue qu'en instance (messages secrets). D'ou :
+-- raccourci refuse en instance, et /reload propose a l'entree d'une instance apres une fermeture dans la session.
+-------------------------------------------------------------------------------------------------------------------
+do   -- fermeture par raccourci
+local MOD_DOWN = {
+  SHIFT = function() return IsShiftKeyDown() end,
+  ALT   = function() return IsAltKeyDown() end,
+  CTRL  = function() return IsControlKeyDown() end,
+  NONE  = function() return not (IsShiftKeyDown() or IsAltKeyDown() or IsControlKeyDown()) end,
+}
+local closedThisSession = false
+
+-- Flash rouge (cadre a nous, pose par-dessus la cible), puis `done`
+local FLASH_DUR = 0.3
+local flashF
+local function FlashClose(target, done)
+  if not (target and target.IsVisible and target:IsVisible()) then C_Timer.After(0, done); return end
+  if not flashF then
+    flashF = CreateFrame("Frame", nil, UIParent)
+    flashF:EnableMouse(false)
+    flashF.t = flashF:CreateTexture(nil, "OVERLAY")
+    flashF.t:SetAllPoints()
+    flashF.t:SetColorTexture(1, 0.12, 0.08, 1)
+    flashF.t:SetBlendMode("ADD")
+  end
+  if flashF.done then local d = flashF.done; flashF.done = nil; d() end   -- flash precedent : sa fermeture d'abord
+  flashF:SetFrameStrata(target:GetFrameStrata() == "TOOLTIP" and "TOOLTIP" or "DIALOG")
+  flashF:ClearAllPoints()
+  flashF:SetAllPoints(target)
+  flashF.el, flashF.done = 0, done
+  flashF:SetAlpha(0)
+  flashF:Show()
+  flashF:SetScript("OnUpdate", function(self, elapsed)
+    self.el = self.el + elapsed
+    local p = self.el / FLASH_DUR
+    if p >= 1 then
+      self:SetScript("OnUpdate", nil)
+      self:Hide()
+      local d = self.done
+      self.done = nil
+      if d then d() end
+      return
+    end
+    self:SetAlpha(0.85 * math.sin(math.pi * p))
+  end)
+end
+
+function Chat.TryCloseTab(cf, button)
+  local c = Cfg()
+  if not (On() and c.tabClose) then return end
+  if button ~= (c.tabCloseButton or "MiddleButton") then return end
+  local down = MOD_DOWN[c.tabCloseMod or "NONE"]
+  if not (down and down()) then return end
+  if not (cf.isTemporary and (cf.chatType == "WHISPER" or cf.chatType == "BN_WHISPER")) then return end   -- lecture seule
+  if IsInInstance and IsInInstance() then
+    print("|cff00b0ff[AishCore]|r " .. L["CHAT_TAB_CLOSE_INSTANCE"])
+    return
+  end
+  if button == "RightButton" then
+    C_Timer.After(0, function()
+      local m = Menu and Menu.GetManager and Menu.GetManager()
+      if m and m.CloseMenus then pcall(m.CloseMenus, m) end
+    end)
+  end
+  -- flash rouge sur l'onglet (bouton de la barre verticale, sinon onglet de Blizzard), puis fermeture ; le clic de
+  -- Blizzard (selection, menu du clic droit) est termine entre-temps
+  local target = Part(cf, "Tab")
+  if Vertical(c) then
+    for _, b in ipairs(vbtns) do if b.cf == cf and b:IsShown() then target = b.vis; break end end
+  end
+  FlashClose(target, function()
+    if not (_G.FCF_Close and cf.isTemporary) or (IsInInstance and IsInInstance()) then return end
+    if pcall(FCF_Close, cf) then closedThisSession = true end
+  end)
+end
+
+-- Onglets de Blizzard : OnMouseUp (le clic molette n'est pas inscrit aux clics de l'onglet), HookScript seulement
+local closeHooked = setmetatable({}, { __mode = "k" })
+function Chat.HookTabClose(tab, cf)
+  if closeHooked[tab] then return end
+  closeHooked[tab] = true
+  tab:HookScript("OnMouseUp", function(_, button) Chat.TryCloseTab(cf, button) end)
+end
+
+StaticPopupDialogs["AISHCORE_CHAT_RELOAD_INSTANCE"] = {
+  text = L["CHAT_TAB_CLOSE_RELOAD"],
+  button1 = _G.RELOADUI or "Reload", button2 = L["CHAT_LATER"],
+  OnAccept = function() ReloadUI() end,
+  timeout = 0, whileDead = true, hideOnEscape = true,
+}
+function Chat.CheckCloseReload()
+  if closedThisSession and IsInInstance and IsInInstance() then
+    closedThisSession = false
+    StaticPopup_Show("AISHCORE_CHAT_RELOAD_INSTANCE")
+  end
+end
+end
+
 StaticPopupDialogs["AISHCORE_CHAT_RELOAD"] = {
   text = L["CHAT_RELOAD_TEXT"],
   button1 = _G.RELOADUI or "Reload", button2 = _G.CANCEL or "Cancel",
@@ -2231,22 +2950,41 @@ ev:RegisterEvent("ZONE_CHANGED_NEW_AREA")
 ev:RegisterEvent("UPDATE_CHAT_WINDOWS")
 ev:RegisterEvent("UPDATE_FLOATING_CHAT_WINDOWS")
 ev:RegisterEvent("PLAYER_REGEN_ENABLED")
+ev:RegisterEvent("PLAYER_LOGIN")
+ev:RegisterEvent("PLAYER_LOGOUT")
+local zoneGen = 0
 ev:SetScript("OnEvent", function(_, event, a1, a2)
   if event == "PLAYER_REGEN_ENABLED" then
     if On() then CheckVBar(Cfg()) end
     return
   end
+  if event == "PLAYER_LOGIN" then Chat.RestoreHistory(); return end
+  if event == "PLAYER_LOGOUT" then Chat.SaveHistory(); return end
   if event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" then
     local zone = GetRealZoneText and GetRealZoneText()
     if Secret(zone) then return end
     local silent = event == "PLAYER_ENTERING_WORLD" and (a1 or a2)   -- connexion / reload
     if zone and zone ~= "" then
-      if not silent and lastZone and zone ~= lastZone and On() and Cfg().cleanZone ~= false then
-        ZoneLine(lastZone, zone)
+      -- Ligne ecrite apres `zoneDelay` s de zone stable (va-et-vient sur une frontiere : rien, ou une seule ligne).
+      -- lastZone = derniere zone ecrite.
+      zoneGen = zoneGen + 1
+      if not silent and lastZone and On() and Cfg().cleanZone ~= false then
+        local gen, to = zoneGen, zone
+        local function Fire()
+          if gen ~= zoneGen then return end
+          local cur = GetRealZoneText and GetRealZoneText()
+          if Secret(cur) or cur ~= to or to == lastZone then return end
+          ZoneLine(lastZone, to)
+          lastZone = to
+        end
+        local delay = Cfg().zoneDelay or 3
+        if delay > 0 then C_Timer.After(delay, Fire) else Fire() end
+      else
+        lastZone = zone
       end
-      lastZone = zone
     end
     Chat.UpdateFilters()
+    if event == "PLAYER_ENTERING_WORLD" then Chat.CheckCloseReload() end
     if event == "PLAYER_ENTERING_WORLD" then C_Timer.After(0.5, Chat.ApplySettings) end
   elseif On() then
     C_Timer.After(0, Chat.ApplySettings)
@@ -2335,6 +3073,7 @@ do
     local font, size, flags = g.font, g.size, g.flags
     for _, fs in ipairs({ row.fs, row.ts }) do
       fs:SetFont(font, size, flags)
+      fs:SetText("")   -- apres SetFont (ligne neuve sans police : erreur) ; texte identique sinon pas redessine
       if c.shadow ~= false then
         local o = c.shadowOffset or 1
         fs:SetShadowColor(0, 0, 0, c.shadowAlpha or 0.9)
@@ -2343,7 +3082,7 @@ do
         fs:SetShadowOffset(0, 0)
       end
     end
-    row.ts:SetTextColor(TS_COLOR[1], TS_COLOR[2], TS_COLOR[3])
+    row.ts:SetTextColor(TsColor(c))
     row.fs:SetWidth(g.textW)
     row.fs:SetText(c.shortChannels ~= false and Shorten(row.msg.text) or row.msg.text)
     row.fs:SetTextColor(row.msg.r, row.msg.g, row.msg.b)
@@ -2459,7 +3198,8 @@ do
         t.fs:SetJustifyH("CENTER")
         local tw = t.fs:GetStringWidth()
         t:SetSize((Secret(tw) or not tw) and 80 or (tw + 20), PV_TAB_H)
-        if prev then t:SetPoint("LEFT", prev, "RIGHT", 2, 0) else t:SetPoint("TOPLEFT", P, "TOPLEFT", 4, 0) end
+        -- en jeu, le dock part du bord gauche de la fenetre (le texte), la colonne d'heure deborde a sa gauche
+        if prev then t:SetPoint("LEFT", prev, "RIGHT", 2, 0) else t:SetPoint("TOPLEFT", P, "TOPLEFT", textL, 0) end
         t.line:SetHeight(2)
         t.line:SetPoint("BOTTOMLEFT", t, "BOTTOMLEFT", 8, 2)
         t.line:SetPoint("BOTTOMRIGHT", t, "BOTTOMRIGHT", -8, 2)
@@ -2470,6 +3210,8 @@ do
     P.panel:ClearAllPoints()
     P.panel:SetPoint("TOPLEFT", P, "TOPLEFT", offL, -offT)
     P.panel:SetPoint("BOTTOMRIGHT")
+    P.solid:ClearAllPoints()
+    P.solid:SetAllPoints(P.panel)
     P.geo = {
       offL = offL, offT = offT, vertical = vertical,
       font = font, size = size, flags = flags, pad = pad, textL = textL, textW = math.max(40, w - offL - textL - pad),
@@ -2477,6 +3219,19 @@ do
       col = { col[1] or 0, col[2] or 0, col[3] or 0, col[4] or 0.55 },
     }
     P.panel:SetColorTexture(P.geo.col[1], P.geo.col[2], P.geo.col[3], P.geo.col[4])
+    -- panneau plein : meme rendu qu'en jeu (texture des Extra Barres, contour compris)
+    local EB = ns.Modules and ns.Modules.ExtraBars
+    local ph = P:GetHeight()
+    P.useSolid = false
+    if (c.bgStyle or "shadow") == "solid" and EB and EB.StyleBackground and ph and not Secret(ph) and ph > offT then
+      EB.StyleBackground(P.solid, {
+        bgEnabled = true, bgTexture = "solid", bgColor = P.geo.col, bgPadX = 0, bgPadY = 0, bgEdge = 0,
+        bgBorderSize = c.bgBorderSize or 0, bgBorderColor = c.bgBorderColor,
+      }, w - offL, ph - offT, true)
+      P.useSolid = true
+    elseif P.solid.__bg then
+      P.solid.__bg:Hide()
+    end
     for _, row in ipairs(P.rows) do StyleRow(P, row, c) end
   end
 
@@ -2598,8 +3353,11 @@ do
       end
     end
     -- panneau : suit le texte en mode test
-    P.panel:SetShown(style == "solid")
-    P.panel:SetAlpha(bgA * (fadeOn and math.max(maxA, hE) or 1))
+    local panelA = bgA * (fadeOn and math.max(maxA, hE) or 1)
+    P.panel:SetShown(style == "solid" and not P.useSolid)
+    P.panel:SetAlpha(panelA)
+    P.solid:SetShown(style == "solid" and P.useSolid or false)
+    P.solid:SetAlpha(panelA)
     -- onglets : couleurs (le 3e, un chuchotement, recoit un message toutes les quelques secondes)
     local ar, ag, ab = Accent()
     local alertOn = (now % 6) < 4
@@ -2700,6 +3458,9 @@ do
     local P = CreateFrame("Frame", nil, parent)
     P.rows, P.pool, P.samples, P.next = {}, {}, {}, 0
     P.panel = P:CreateTexture(nil, "BACKGROUND", nil, -2)
+    P.solid = CreateFrame("Frame", nil, P)   -- panneau plein (texture + contour), sous les lignes
+    P.solid:SetFrameLevel(P:GetFrameLevel())
+    P.solid:Hide()
     P.measure = P:CreateFontString(nil, "ARTWORK")
     P.measure:Hide()
     -- onglets factices

@@ -1,5 +1,51 @@
 # AishCore
 
+## [v4.8.7](https://github.com/Aishuu87/AishCore/tree/v4.8.7) (2026-11-28)
+
+### General
+- The addon now warns you in the chat when a new update is available on CurseForge/WoWUp.
+
+### Action Bars
+- FIX: Auto attacks no longer have an unsightly white veil in their flashing animation.
+
+### Chat
+- Settings, sections and buttons reorganized.
+- FIX: Item icons now stay correctly displayed when changing the line spacing.
+- FIX: Icons now appear more smoothly when new lines come in.
+- FIX: The "What happened to me?" tab of the Combat Log had disappeared.
+- FIX: When copying chat text, the selection is now correctly aligned with what it actually selects.
+- FIX: The chat copy window could show nothing in the General tab.
+- FIX: Text no longer flickers when scrolling down while already at the bottom of the chat.
+- New "Input box" section: move the input box to the top of the chat, show a typing cursor, add a fade in/out, and change its look (border and background).
+- New "History" section: saves the last messages of a session to find them again after a UI reload or in a later session. The number of saved lines is adjustable.
+- New option (> Tabs): "No flashing in custom tabs" turns off the unread-message flashing in personal tabs.
+- New option (> Tabs): "No icons in tab names" turns off the tab icons.
+- URLs are now clickable and open a small window to copy/paste the web link.
+- New option (> Cleaned-up messages): "Zone changes" filters zone changes, which can be very numerous in some cases. A slider sets the refresh delay.
+- While the input box is hidden, it no longer catches the mouseover (it could block the mouseover on the XP Bar, for example).
+
+### Central Circle
+- ♾️Shaman: No need to enter combat once anymore to correctly see the Lightning/Water Shield charges
+
+### Taxi Mode
+- FIX: Stronger checkpoint detection, so delayed stops are less likely to happen too early.
+
+### Camping HUD
+- The HUD no longer shows when hovering an enemy campfire. It is now only detected when the player has both campfire buffs (nearby campfire and welcoming campfire).
+
+### XP Bar
+- ♾️The "Not shared with your Warband" mention no longer shows in the reputation tracking display.
+
+### Missing buffs
+- ♾️The Sleeping Bag alert is no longer suggested at level 60.
+
+### Fixes
+- The minimap herb and ore display module is now completely disabled and should no longer show results in the search bar.
+- Optimized the Dynamic Bars, which sometimes loaded too many items inefficiently.
+- Optimized the caching of auras, missing buffs and action bar spells, especially during zone changes.
+- Optimized the Camping HUD detection.
+- Fixed a small memory leak caused by the merchant pages extension module.
+
 ## [v4.8.6](https://github.com/Aishuu87/AishCore/tree/v4.8.6) (2026-11-28)
 
 ### Action Bars

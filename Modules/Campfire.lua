@@ -13,8 +13,6 @@ local NEARBY_AURA  = 1283391   -- Feu de camp proche (100 m) : pas toujours pose
 local WELCOME_AURAS = { 1229739, 1289723 }   -- Feu de camp accueillant (deux variantes) : la minute pres du feu
 local COOLDOWN_AURA = 1308027  -- Campement : recharge commune des bonus
 local CAMPFIRE_SPELLS = { 1307227, 1307252, 1307237 }   -- Feu de camp basique / de compagnon / de specialiste
--- metres : autour d'un feu survole (sans l'aura "Feu de camp proche"), le HUD reste affiche
-local NEAR_RADIUS = { [1307227] = 10, [1307252] = 30, [1307237] = 30 }
 local FIRE_ICON = 135805
 
 -- Objets de camp : sort de pose (nom de l'objet, description du bonus) -> sort du bonus (nom, icone).
@@ -66,32 +64,10 @@ local function WelcomeAura()
 end
 
 -- ── Proximite d'un feu ──────────────────────────────────────────────────────
--- Trois signaux : l'aura "Feu de camp proche" (absente sur certaines builds), l'aura "Feu de camp accueillant"
--- (assis pres du feu), ou le survol d'un feu de camp : on retient alors l'endroit (UnitPosition) et le
--- HUD reste affiche tant qu'on reste a moins de NEAR_RADIUS metres (selon le feu).
-local campPos   -- { y, x, instance }
-
-local function PlayerPos()
-  if not UnitPosition then return nil end
-  local y, x, _, inst = UnitPosition("player")
-  if type(y) ~= "number" or (issecretvalue and issecretvalue(y)) then return nil end
-  return y, x, inst
-end
-
-local function RememberCamp(radius)
-  local y, x, inst = PlayerPos()
-  if y then campPos = { y = y, x = x, inst = inst, r = radius } end
-end
-
+-- Seules les auras posees par le feu d'un joueur comptent : "Feu de camp proche" et "Feu de camp accueillant" (assis
+-- pres du feu). Le survol d'un feu ne declenche plus le HUD (les feux des PNJ / monstres l'ouvraient aussi).
 local function NearCampfire()
-  if HasAura(NEARBY_AURA) or WelcomeAura() then return true end
-  if not campPos then return false end
-  local y, x, inst = PlayerPos()
-  if y and inst == campPos.inst and ((y - campPos.y) ^ 2 + (x - campPos.x) ^ 2) <= campPos.r * campPos.r then
-    return true
-  end
-  campPos = nil
-  return false
+  return (HasAura(NEARBY_AURA) or WelcomeAura()) and true or false
 end
 
 -- ── Sac de couchage (Bien repose) ───────────────────────────────────────────
@@ -105,23 +81,44 @@ local Bag = { DUR = 60, STACK = 429959, rgb = { 0.3, 0.85, 0.35, 1 } }
 
 -- Aura du sac : sans ID de sort (repli par nom si un client en donne un)
 local BAG_AURA_NAMES = { ["Au repos"] = true, ["Resting"] = true }
+function Bag.IsBagAura(a)
+  local id, name = a.spellId, a.name
+  if issecretvalue and (issecretvalue(id) or issecretvalue(name)) then return false end
+  return not (type(id) == "number" and id > 0) or BAG_AURA_NAMES[name] == true
+end
+-- Lecture complete des buffs (Bag.inst : instance de l'aura du sac, pour reperer son retrait sans relire)
 function Bag.Scan()
+  Bag.inst = nil
   if not (C_UnitAuras and C_UnitAuras.GetAuraDataByIndex) then return false end
   for i = 1, 40 do
     local ok, a = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HELPFUL")
     if not ok or not a then break end
-    local id, name = a.spellId, a.name
-    if not (issecretvalue and (issecretvalue(id) or issecretvalue(name))) then
-      if not (type(id) == "number" and id > 0) or BAG_AURA_NAMES[name] then return true end
+    if Bag.IsBagAura(a) then Bag.inst = a.auraInstanceID; return true end
+  end
+  return false
+end
+-- UNIT_AURA incremental : aura du sac ajoutee / retiree d'apres updateInfo, sans relire tous les buffs (une table par
+-- buff a chaque changement d'aura). nil = lecture complete necessaire.
+function Bag.FromUpdate(info)
+  if type(info) ~= "table" or info.isFullUpdate or (issecretvalue and issecretvalue(info)) then return nil end
+  if Bag.on then
+    if not Bag.inst then return nil end
+    for _, id in ipairs(info.removedAuraInstanceIDs or {}) do
+      if id == Bag.inst then return nil end   -- retiree (ou remplacee) : relecture
     end
+    return true
+  end
+  for _, a in ipairs(info.addedAuras or {}) do
+    if Bag.IsBagAura(a) then Bag.inst = a.auraInstanceID; return true end
   end
   return false
 end
 
 -- Relu a chaque UNIT_AURA : apparition / perte de l'aura, stack gagne
-function Bag.Update()
-  local on = Bag.Scan()
-  local s = HasAura(Bag.STACK)
+function Bag.Update(info)
+  local okU, on = pcall(Bag.FromUpdate, info)
+  if not okU or on == nil then on = Bag.Scan() end
+  local s = on and HasAura(Bag.STACK) or nil
   local exp = s and type(s.expirationTime) == "number" and s.expirationTime or nil
   if on and (not Bag.on or (exp and exp ~= Bag.stackExp)) then Bag.start = nil end
   Bag.on, Bag.stackExp = on or nil, exp
@@ -200,13 +197,7 @@ local function OnObjectTooltip(_, data)
   local name = line and line.leftText
   if not Plain(name) then return end
   lastHover = name
-  -- Seul le survol d'un feu de camp signale le camp : un objet (forge, chaise...) peut exister hors camp
-  local fire = IsCampfireName(name)
-  if fire then
-    RememberCamp(NEAR_RADIUS[fire])
-    if Campfire.Refresh then Campfire.Refresh() end
-    return
-  end
+  -- Objets du camp reperes seulement HUD ouvert (aura du feu presente) : le survol n'ouvre jamais le HUD
   if not NearCampfire() then return end
   local i = MatchFeature(name)
   if not i then return end
@@ -2226,13 +2217,12 @@ function Campfire.ApplySettings()
   Campfire.Refresh()
 end
 
--- Chaque seconde : distance au camp retenu, et debut / fin d'un vol (UnitOnTaxi n'est pas encore a jour quand
--- PLAYER_CONTROL_LOST arrive)
+-- Chaque seconde : debut / fin d'un vol (UnitOnTaxi n'est pas encore a jour quand PLAYER_CONTROL_LOST arrive)
 local wasTaxi = false
 ns.NewTicker(1, function()
   if not hud or InCombatLockdown() or not ns.IsModuleAvailable("campfire") then return end
   local taxi = UnitOnTaxi("player")
-  if campPos or taxi ~= wasTaxi then
+  if taxi ~= wasTaxi then
     wasTaxi = taxi
     Campfire.Refresh()
   end
@@ -2253,7 +2243,7 @@ ev:RegisterEvent("PLAYER_STOPPED_MOVING")
 ev:RegisterEvent("PLAYER_ENTERING_WORLD")
 ev:RegisterUnitEvent("UNIT_SPELLCAST_CHANNEL_START", "player")
 ev:RegisterUnitEvent("UNIT_SPELLCAST_CHANNEL_STOP", "player")
-ev:SetScript("OnEvent", function(_, event, _, _, spellID)
+ev:SetScript("OnEvent", function(_, event, _, auraInfo, spellID)
   if not ns.IsModuleAvailable("campfire") then return end
   if event == "UNIT_SPELLCAST_CHANNEL_START" or event == "UNIT_SPELLCAST_CHANNEL_STOP" then
     if InCombatLockdown() or SpellName(spellID) ~= SpellName(FISH_SPELL) then return end
@@ -2284,7 +2274,9 @@ ev:SetScript("OnEvent", function(_, event, _, _, spellID)
     if Bag.on then Campfire.Refresh() end
     return
   end
-  if event == "UNIT_AURA" or event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_REGEN_ENABLED" then Bag.Update() end
+  if event == "UNIT_AURA" or event == "PLAYER_ENTERING_WORLD" or event == "PLAYER_REGEN_ENABLED" then
+    Bag.Update(event == "UNIT_AURA" and auraInfo or nil)
+  end
   -- Objet pose ou recu : barres d'objets a jour tant que les panneaux sont deplies
   if event == "BAG_UPDATE_DELAYED" then
     if panelOpen and hud and not InCombatLockdown() then SetupItems(); WakeDriver() end
@@ -2339,7 +2331,7 @@ SlashCmdList["AISHCAMP"] = function(msg)
   print(P .. "module dispo=" .. tostring(ns.IsModuleAvailable("campfire")) .. " active=" .. tostring(Cfg().enabled ~= false)
     .. " HUD cree=" .. tostring(hud ~= nil) .. " affiche=" .. tostring(hud and hud:IsShown()) .. " combat=" .. tostring(InCombatLockdown()))
   print(P .. "aura Feu de camp proche=" .. A(NEARBY_AURA) .. " | accueillant=" .. A(WELCOME_AURAS[1]) .. "/" .. A(WELCOME_AURAS[2])
-    .. " | recharge=" .. A(COOLDOWN_AURA) .. " | camp retenu=" .. tostring(campPos ~= nil) .. " | pres d'un feu=" .. tostring(NearCampfire()))
+    .. " | recharge=" .. A(COOLDOWN_AURA) .. " | pres d'un feu=" .. tostring(NearCampfire()))
   print(P .. "sac de couchage : aura=" .. tostring(Bag.Scan()) .. " | en mouvement=" .. tostring(Bag.moving == true))
   print(P .. "dernier objet survole=" .. tostring(lastHover) .. " | feu reconnu=" .. tostring(lastHover and IsCampfireName(lastHover) or false))
   local diag = {}

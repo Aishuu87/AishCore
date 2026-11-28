@@ -49,9 +49,15 @@ for k, def in pairs(ITEM_CLASS_FALLBACK) do
 end
 
 -- Composant d'artisanat d'une autre classe (marque "Composant d'artisanat" : 17e retour de GetItemInfo)
+local reagentCache = {}
 local function IsCraftingReagent(itemID)
+  local c = reagentCache[itemID]
+  if c ~= nil then return c end
   local get = C_Item and C_Item.GetItemInfo or GetItemInfo
-  return select(17, get(itemID)) == true
+  if not get(itemID) then return false end   -- pas encore en cache : retente plus tard
+  c = select(17, get(itemID)) == true
+  reagentCache[itemID] = c
+  return c
 end
 
 -- Pierres de soins : rien ne les distingue des autres consommables dans les catégories du jeu
@@ -368,6 +374,58 @@ local function MigrateBlacklist()
   c.blacklist = nil
 end
 
+-- Scan des sacs commun a toutes les barres : { itemID, tags } par objet (un exemplaire par itemID), refait seulement
+-- quand bagGen change. bagItems : objets des sacs et equipes, filtre de GET_ITEM_INFO_RECEIVED (cf. evenements).
+local bagGen = 0
+local bagItems = {}
+local scanGen, scanList = -1, nil
+local scanHash, scanLockbox   -- empreinte des sacs au dernier scan, coffre verrouille present (cf. BagsChanged)
+
+-- Empreinte des sacs et de l'equipement (itemID par emplacement), sans allocation
+local function BagHash()
+  local h = 0
+  for bag = 0, (NUM_TOTAL_EQUIPPED_BAG_SLOTS or 5) do
+    for slot = 1, C_Container.GetContainerNumSlots(bag) do
+      h = (h * 31 + (C_Container.GetContainerItemID(bag, slot) or 0) + slot) % 2147483647
+    end
+  end
+  for invSlot = 1, 19 do h = (h * 31 + (GetInventoryItemID("player", invSlot) or 0)) % 2147483647 end
+  return h
+end
+
+-- BAG_UPDATE_DELAYED / PLAYER_EQUIPMENT_CHANGED tombent aussi sans changement (changement de zone...) : rescan
+-- seulement si un objet a change de place. Coffre verrouille dans les sacs : toujours (crochete, il garde son itemID).
+local function BagsChanged()
+  if not scanList or scanLockbox then return true end
+  return BagHash() ~= scanHash
+end
+local function ScanBags()
+  if scanGen == bagGen and scanList then return scanList end
+  local list, seen = {}, {}
+  local lockbox = false
+  wipe(bagItems)
+  for bag = 0, (NUM_TOTAL_EQUIPPED_BAG_SLOTS or 5) do
+    for slot = 1, C_Container.GetContainerNumSlots(bag) do
+      local itemID = C_Container.GetContainerItemID(bag, slot)
+      if itemID then bagItems[itemID] = true end
+      -- Coffre verrouille : ecarte sans marquer l'objet, un exemplaire deja crochete plus loin reste pris
+      local info = itemID and not seen[itemID] and C_Container.GetContainerItemInfo(bag, slot)
+      if info and info.hasLoot and IsLockedBox(bag, slot) then lockbox = true; itemID = nil end
+      if itemID and not seen[itemID] then
+        seen[itemID] = true
+        list[#list + 1] = { itemID = itemID, tags = ItemTags(itemID, bag, slot) }
+      end
+    end
+  end
+  for invSlot = 1, 19 do
+    local itemID = GetInventoryItemID("player", invSlot)
+    if itemID then bagItems[itemID] = true end
+  end
+  scanGen, scanList = bagGen, list
+  scanHash, scanLockbox = BagHash(), lockbox
+  return list
+end
+
 -- Collecte des objets d'une barre : liste { itemID, invSlot? }, dans l'ordre des tags
 local function Collect(bc)
   local blacklist = ExtraBars.Blacklist(bc)
@@ -376,26 +434,19 @@ local function Collect(bc)
   local rank, entries, seen = {}, {}, {}
   for i, tag in ipairs(ExtraBars.TAGS) do if wanted[tag] then rank[tag] = i end end
 
-  local function Add(entry, tags)
-    local best = tags.__forced and 0 or nil   -- whitelist : toujours affiche, en tete
+  local function Add(entry, tags, forced)
+    local best = forced and 0 or nil   -- whitelist : toujours affiche, en tete
     for tag in pairs(tags) do
       if rank[tag] and (not best or rank[tag] < best) then best = rank[tag] end
     end
     if best then entry.rank = best; entries[#entries + 1] = entry end
   end
 
-  for bag = 0, (NUM_TOTAL_EQUIPPED_BAG_SLOTS or 5) do
-    for slot = 1, C_Container.GetContainerNumSlots(bag) do
-      local itemID = C_Container.GetContainerItemID(bag, slot)
-      -- Coffre verrouille : ecarte sans marquer l'objet, un exemplaire deja crochete plus loin reste pris
-      local info = itemID and not seen[itemID] and C_Container.GetContainerItemInfo(bag, slot)
-      if info and info.hasLoot and IsLockedBox(bag, slot) then itemID = nil end
-      if itemID and not seen[itemID] and not blacklist[itemID] then
-        seen[itemID] = true
-        local tags = ItemTags(itemID, bag, slot)
-        if whitelist[itemID] then tags.__forced = true end
-        Add({ itemID = itemID }, tags)
-      end
+  for _, e in ipairs(ScanBags()) do
+    local itemID = e.itemID
+    if not blacklist[itemID] then
+      seen[itemID] = true
+      Add({ itemID = itemID }, e.tags, whitelist[itemID])
     end
   end
   -- Equipement porte utilisable (bijoux, mais aussi casque, bague, cape... a effet "Utiliser") ; un objet porte de la
@@ -406,7 +457,7 @@ local function Collect(bc)
     if itemID and (wanted.trinket or forced) and not seen[itemID] and not blacklist[itemID] and HasUseSpell(itemID)
        and (forced or invSlot == 13 or invSlot == 14 or not (wanted.teleport and IsTeleport(itemID))) then
       seen[itemID] = true
-      Add({ invSlot = invSlot, itemID = itemID }, { trinket = true, __forced = forced or nil })
+      Add({ invSlot = invSlot, itemID = itemID }, { trinket = true }, forced)
     end
   end
   -- Equipement porte qui teleporte (bague, cape, tabard...) ; les bijoux equipes restent dans leur categorie
@@ -431,7 +482,6 @@ end
 -- Cache du scan des sacs : invalidé par les events de sacs / équipement / données d'objet
 -- (bagGen) ou un changement de tags. Sans lui, chaque tick d'un slider du GUI re-scannait
 -- tous les sacs pour les 5 barres (+ l'aperçu) : chute de FPS et RAM qui s'envole.
-local bagGen = 0
 local collectCache = setmetatable({}, { __mode = "k" }) -- [bc] = { gen, sig, entries }
 local function TagSig(bc)
   local t = bc and bc.tags
@@ -590,9 +640,13 @@ function ExtraBars.StyleBackground(holder, bc, w, h, show)
 
   local bs = bc.bgBorderSize or 0
   if bs > 0 then
-    if bg.edge.__size ~= bs then
+    -- bgBorderPixel : epaisseur en pixels physiques, contour net (saisie du tchat)
+    if bc.bgBorderPixel and ns.SetPixelBackdrop then
+      ns.SetPixelBackdrop(bg.edge, bs)
+      bg.edge.__size = nil
+    elseif bg.edge.__size ~= bs or bg.edge.__pxEdge then
       bg.edge:SetBackdrop({ edgeFile = BG_EDGE_FILE, edgeSize = bs })
-      bg.edge.__size = bs
+      bg.edge.__size, bg.edge.__pxEdge = bs, nil
     end
     bg.edge:SetBackdropBorderColor(unpack(bc.bgBorderColor or { 0, 0, 0, 1 }))
     bg.edge:Show()
@@ -1152,6 +1206,9 @@ ev:SetScript("OnEvent", function(_, event, arg1, _, spellID)
     if not pendingSpells[arg1] then return end
     pendingSpells[arg1] = nil
   end
+  -- Donnees d'objet arrivees : event de tout le client (changement de zone : equipement des joueurs, PNJ...),
+  -- seul un objet des sacs ou porte relance le scan
+  if event == "GET_ITEM_INFO_RECEIVED" and scanList and not bagItems[arg1] then return end
   if event == "UNIT_SPELLCAST_CHANNEL_START" then
     if issecretvalue and issecretvalue(spellID) then return end
     for _, bar in pairs(bars) do
@@ -1183,6 +1240,10 @@ ev:SetScript("OnEvent", function(_, event, arg1, _, spellID)
     ExtraBars.ApplySettings()
   else
     -- Sacs / équipement / données d'objet arrivées : en combat, seuls les compteurs bougent
+    if (event == "BAG_UPDATE_DELAYED" or event == "PLAYER_EQUIPMENT_CHANGED") and not BagsChanged() then
+      RefreshStates()
+      return
+    end
     bagGen = bagGen + 1
     if InCombatLockdown() then pendingLayout = true; RefreshStates() else QueueLayout() end
   end

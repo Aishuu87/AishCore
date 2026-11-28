@@ -48,9 +48,31 @@ habille et on anime leurs lignes, on ne les remplace pas.
   verticale ou `GENERAL_CHAT_DOCK`), horodatage à l'approche de sa colonne (`NearLeftColumn`), délai `hoverHold`.
 - Arrivée d'une ligne : en fin d'animation Alpha, WoW remet l'alpha d'avant l'animation (celui de l'ancienne ligne
   du bas, 0 si elle avait fondu) et Blizzard ne le repose pas → `OnFinished` remet 1.
-- Animations : `hooksecurefunc(cf, "AddMessage")` → translation de `cf.FontStringContainer` (poussée douce) et
-  translation + alpha de `cf.visibleLines[1]` (arrivée de la ligne), jouées **à l'envers** (`Play(true)`).
-  Ne lit jamais le message.
+- Animations : `hooksecurefunc(cf, "AddMessage")` → poussée douce par les **ancres** des lignes (`StartPush` /
+  `StepPush` : lignes ancrées au conteneur descendues de `h` puis remontées, ancres d'origine reposées à la fin ;
+  ombres et heures, ancrées aux lignes, suivent) et translation + alpha de `cf.visibleLines[1]` (arrivée de la ligne),
+  jouée **à l'envers** (`Play(true)`). Une Translation ne déplace pas les icônes du texte (`|T`) : elles sautaient
+  d'un cran pendant la poussée, d'où les ancres. Ne lit jamais le message.
+- Icônes et interligne : avec `SetSpacing`, le jeu place les `|T` / `|A` en haut de la ligne (au-dessus du texte).
+  Décalage vertical `-spacing` ajouté **à l'affichage** (`FixIcons`, avec `Shorten`), seulement aux icônes sans
+  décalage propre (refaire est sans effet).
+- Zone de saisie (section dédiée) : position bas / haut (ancres d'origine relevées une fois puis retournées, au-dessus
+  des onglets horizontaux, `PlaceEditBox`, revu chaque seconde), fond = cadre à nous + `ExtraBars.StyleBackground`
+  (grunge...), contour (accent ou couleur), fondu linéaire adouci (`ebFadeDuration`, OnShow → alpha 0 en saisie
+  classique), curseur à nous (`OnCursorChanged` : origine du x — bord ou début du texte — relevée curseur en 0).
+  Textures de Blizzard re-vidées chaque seconde (`StripEditBox`) : Blizzard les repose parfois (saisie « de Blizzard »
+  jusqu'au `/reload`).
+- Noms d'onglets : Blizzard coupe avec « ... » à une largeur prévue pour ses textures. `FitBlizzardTab` refait la coupe
+  sur toute la largeur (+6 px), avec un simple « . » ; nom reposé par Blizzard repris.
+- Onglets perso en sourdine (`tabMuteCustom`, `TabKind == "custom"`) : `tab.glow:SetVertexColor(1, 1, 1, 0)` (le
+  clignotement de Blizzard ne joue que sur l'alpha), `TabAlert` faux, pas de `st.unread`.
+- Journal de combat : Blizzard reparente sa barre de filtres (« Que m'est-il arrivé ? ») à l'onglet Combat. En barre
+  verticale, cet onglet n'est donc pas caché par alpha (`SoftHideTab` : ses régions à 0, souris de l'onglet seule) et
+  son alpha est tenu (survol du tchat si « onglets au survol »).
+- Historique (`history`) : journal des fenêtres permanentes gardé à `PLAYER_LOGOUT` dans `AishaddonDB.chatLog[perso]`
+  (âge et nombre de lignes réglables, lignes avec jeton `|K` écartées), remis à `PLAYER_LOGIN` par `AddMessage`.
+  Heure d'origine : table `replayTs` (entrée du widget → heure), lue par `EntryTs` (colonne d'heure, fondu, copie).
+  Dernière ligne déjà présente (tchat gardé par le client) : pas de remise.
 - Fondu ligne par ligne : **fait par le module**. Fondu du widget coupé en permanence (`SetFading(false)`, posé une
   fois) : le lui rendre relançait son fondu (tout revenait à 100 % puis refondait). Alpha de chaque ligne =
   max(fondu recalculé depuis `entry.timestamp` avec `fadeAfter` / `fadeDuration`, survol en fondu 0,3 s / 0,9 s) ;
@@ -62,7 +84,8 @@ habille et on anime leurs lignes, on ne les remplace pas.
   par `Chat.UpdateFilters` (module actif **et hors instance**, revu à chaque PLAYER_ENTERING_WORLD / ZONE_CHANGED_NEW_AREA). Gabarits
   globaux de Blizzard (`LOOT_ITEM_SELF`...) compilés en motifs (`Compile`, gère `%1$s`), donc indépendants de la langue.
 - Zones : notices `YOU_CHANGED / YOU_JOINED / YOU_LEFT` des canaux de zone (`zoneChannelID ~= 0`) masquées,
-  ligne « Ancienne > Nouvelle » écrite sur `ZONE_CHANGED_NEW_AREA` (et changement de zone par écran de chargement).
+  ligne « Ancienne > Nouvelle » écrite sur `ZONE_CHANGED_NEW_AREA` (et changement de zone par écran de chargement),
+  après `zoneDelay` s de zone stable (va-et-vient sur une frontière : une seule ligne, ou aucune).
 
 ## Règles anti-taint (Midnight) — ne pas assouplir
 
@@ -71,7 +94,9 @@ Mesurées par d'autres addons de chat sur 12.x :
 - **Jamais** de champ écrit sur un ChatFrame, un onglet ou un cadre de saisie (état par frame : table `S`).
 - **Jamais** de fonction remplacée (`cf.AddMessage = ...`) ni de hook sur `FCF_*` : un champ comme `isLocked`
   écrit sous taint casse ensuite le menu des onglets et l'ouverture des fenêtres de whisper.
-- **Jamais** d'appel `FCF_*` à chaud. Seule exception : `FCF_OpenNewWindow` pour l'onglet Groupe, suivi d'un
+- **Jamais** d'appel `FCF_*` à chaud. Exceptions : `FCF_Close` (raccourci de fermeture des chuchotements,
+  `Chat.TryCloseTab` : refusé en instance, `/reload` proposé à l'entrée d'une instance après une fermeture dans la
+  session) et `FCF_OpenNewWindow` pour l'onglet Groupe, suivi d'un
   `/reload` (Blizzard reconstruit alors la fenêtre en contexte sécurisé). D'où l'absence d'onglets créés / fermés /
   sélectionnés automatiquement : les whispers en onglet passent par la CVar native `whisperMode`.
 - Pas de reparentage des widgets de Blizzard : alpha, texture vide (`SetTexture(nil)`), souris coupée.
@@ -81,7 +106,9 @@ Mesurées par d'autres addons de chat sur 12.x :
   Blizzard qui suit un filtre d'addon compte comme celui de l'addon, et garde des valeurs par type de message pour la
   session ; en instance (messages secrets) il échoue ensuite, erreur imputée à l'addon. Donc : jamais de filtre posé au
   chargement, jamais hors module actif, retirés en instance, et **aucun filtre sur les canaux des joueurs** (dire,
-  groupe, raid, whispers, canaux) : d'où l'abandon des liens web cliquables.
+  groupe, raid, whispers, canaux). Liens web : faits **à l'affichage** (`Linkify`, avec `Shorten`), lien
+  `garrmission:AishCore:url:...` (type natif, ignoré par le jeu sans id numérique), clic → `hooksecurefunc("SetItemRef")`
+  → fenêtre de copie. Texte secret (instance) : pas de lien.
 - Recharger après `FCF_OpenNewWindow` : Glass utilise un `SecureActionButtonTemplate` (macro `/reload`) dont le
   PreClick crée l'onglet, même clic ; un popup `ReloadUI()` reste admis (Glass s'en sert aussi).
 - Pas d'ouverture de `ChatConfigFrame` depuis l'addon (sa config serait contaminée).

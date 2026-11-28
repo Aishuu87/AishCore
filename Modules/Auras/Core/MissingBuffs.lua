@@ -3335,8 +3335,10 @@ function MissingBuffs.CheckForMissings()
     if UnitIsDeadOrGhost("player") then MissingBuffs.HideAlert(); return end
     -- Forever : Bien repose (objet), manquant ou bientot expire. Priorite absolue et AVANT les filtres
     -- (zone de repos, monture, forme de voyage) : c'est justement en zone de repos qu'on le rafraichit.
+    -- Inutile au niveau max (60) : plus d'XP a gagner.
     Probe("0")
-    if _addon.IsForever and not cfg.ignoreWellRested and not MissingBuffs.SelfAurasBlind() then
+    if _addon.IsForever and not cfg.ignoreWellRested and UnitLevel("player") < 60
+        and not MissingBuffs.SelfAurasBlind() then
         local choices, text = WellRestedChoices(cfg)
         if choices then if MissingBuffs.ShowAlertChoices(choices, text) then return end end
     end
@@ -3847,6 +3849,15 @@ eventFrame:SetScript("OnEvent", function(_, event, unit)
     -- et a la sortie de combat
     if event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" or event == "PLAYER_REGEN_ENABLED" then
         wipe(MissingBuffs._dismissedSigs)
+    end
+    -- Changement de zone : une seule verification une fois la zone stable (va-et-vient sur une frontiere)
+    if event == "ZONE_CHANGED_NEW_AREA" then
+        if MissingBuffs._zoneTimer then MissingBuffs._zoneTimer:Cancel() end
+        MissingBuffs._zoneTimer = C_Timer.NewTimer(1, function()
+            MissingBuffs._zoneTimer = nil
+            MissingBuffs.RequestCheck()
+        end)
+        return
     end
     -- Cache des buffs du joueur (cf. PlayerBuffs) ; sortie de combat : des valeurs lues secretes en combat
     -- ne doivent pas survivre dans le cache

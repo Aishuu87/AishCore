@@ -1325,7 +1325,7 @@ ns.Defaults = {
     -- Fondu ligne par ligne apres `fadeAfter` secondes ; le survol fait reapparaitre l'historique
     fade = true, fadeAfter = 30, fadeDuration = 3, revealOnHover = true, hoverHold = 1.5,   -- secondes de survol tenu apres la sortie
     -- Horodatage : colonne a gauche du texte (heure lue dans l'historique du widget), seulement au survol en option
-    timestamps = false, timestampFormat = "%H:%M", timestampHover = false,
+    timestamps = false, timestampFormat = "%H:%M", timestampHover = false, timestampColor = { 0.62, 0.62, 0.62, 1 },
     tabsHover = false,   -- onglets caches hors survol du tchat
     -- Onglets : disposition ("horizontal" = Blizzard, "vertical" = barre a nous a gauche du dock), police, couleurs
     tabLayout = "horizontal", tabVStyle = "icon", tabVWidth = 30, tabVTextWidth = 90, tabVSpacing = 4, tabVX = 0, tabVY = 0,   -- vertical : icones (carres) ou texte
@@ -1336,10 +1336,21 @@ ns.Defaults = {
     -- Messages epures
     cleanMoney = true, cleanLoot = true, lootIcons = true, othersLootQuality = 0,
     cleanCurrency = true, cleanXP = true, cleanRep = true, cleanSkill = true, cleanHonor = true,
-    cleanZone = true, cleanFriends = true, cleanQuest = true, hideAFK = true, shortChannels = true,
+    cleanZone = true, hideChannelLeave = true, cleanFriends = true, cleanQuest = true, hideAFK = true, shortChannels = true, webLinks = true,
     copyButton = true, jumpButton = true,
+    zoneDelay = 3,   -- secondes de zone stable avant la ligne "Ancienne > Nouvelle" (frontieres)
     -- Onglets
     groupTab = false, groupTabSelect = true,
+    tabNoIcons = false,      -- onglets : pictogrammes retires du nom (bonhomme Battle.net...)
+    tabMuteCustom = false,   -- onglets perso : pas de clignotement des nouveaux messages
+    tabClose = false, tabCloseMod = "NONE", tabCloseButton = "MiddleButton",   -- chuchotement ferme par touche + clic (hors instance)
+    -- Zone de saisie : position ("bottom" / "top"), fond (textures des Extra Barres), contour, fondu, curseur
+    ebPosition = "bottom", ebY = 0,
+    ebBgTexture = "solid", ebBgColor = { 0, 0, 0, 0.6 }, ebBgPad = 0,
+    ebBorderSize = 1, ebBorderAccent = true, ebBorderColor = { 1, 0.76, 0.25, 0.55 },
+    ebFade = true, ebFadeDuration = 0.2, ebCaret = true,
+    -- Historique : lignes gardees d'une session a l'autre (par personnage)
+    history = true, historyHours = 24, historyLines = 200,
   },
 
   -- Compartiment d'addons, cf. Modules/AddonCompartment.lua : boutons de minimap des addons ranges dans un seul bouton

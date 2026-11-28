@@ -476,6 +476,13 @@ local function StyleText(s, fs, ringKey, get, pre, w, key)
 end
 
 -- Peint un etat (survol, clic, coche) : forme du bouton, couleur unie, sur la zone de l'icone
+-- Attaque auto : bouton coche (voile checkedColor) pendant que Blizzard fait clignoter le rouge par-dessus.
+-- Le voile est masque tant que le bouton clignote, le rouge suffit.
+local function FlashChecked(b)
+  local t = b.GetCheckedTexture and b:GetCheckedTexture()
+  if t then t:SetAlpha((b.flashing == 1 or b.flashing == true) and 0 or 1) end
+end
+
 local function Paint(t, file, icon, c, o)
   if not t then return end
   t:SetTexture(file or WHITE)
@@ -719,6 +726,18 @@ local function QueueLayout(light)
     pendingFull = false
     LayoutAll(not full)
   end)
+end
+-- Formes / totems : UPDATE_SHAPESHIFT_FORMS et UPDATE_MULTI_CAST_ACTIONBAR tombent aussi sans changement (changement
+-- de zone, auras...). Mise en page complete seulement si le nombre de formes, de totems ou l'affichage de la barre
+-- de totems a change.
+local barsSig
+local function QueueIfBarsChanged()
+  local f = GetNumShapeshiftForms and GetNumShapeshiftForms() or 0
+  if IsSecret(f) then QueueLayout(); return end
+  local sig = f * 1000 + (TOTEM and (#TotemList() * 2 + (TOTEM:IsShown() and 1 or 0)) or 0)
+  if sig == barsSig then return end
+  barsSig = sig
+  QueueLayout()
 end
 -- Blizzard replace / reparente / redimensionne ses boutons (Edit Mode, nombre d'icones...) : on reprend la main.
 -- Remise en place seulement : UpdateShownButtons est rappele a chaque mise a jour d'action (habillage complet = saccade)
@@ -1162,6 +1181,8 @@ local function HookButton(b, def, i)
   if b.SetHotkeys then hooksecurefunc(b, "SetHotkeys", HotkeyText) end
   if b.UpdateRangeIndicator then hooksecurefunc(b, "UpdateRangeIndicator", OnRange) end
   if b.UpdateUsable then hooksecurefunc(b, "UpdateUsable", function(self) if skins[self] and skins[self].oor then ApplyTint(self) end end) end
+  if b.StartFlash then hooksecurefunc(b, "StartFlash", FlashChecked) end
+  if b.StopFlash then hooksecurefunc(b, "StopFlash", FlashChecked) end
   local s = Skin(b)
   s.idx = i
   s.cmd = def.bind and (def.bind .. i) or nil
@@ -1447,8 +1468,8 @@ function AB.AdoptTotem(def)
   hooksecurefunc(TOTEM, "SetPoint", OnBlizzMove)
   HookTotemFlyout()
   -- Blizzard affiche / masque la barre (totems appris, entree dans le monde) : visibilite et grille revues
-  hooksecurefunc(TOTEM, "Show", function() if adopted then QueueLayout() end end)
-  hooksecurefunc(TOTEM, "Hide", function() if adopted then QueueLayout() end end)
+  hooksecurefunc(TOTEM, "Show", function() if adopted then QueueIfBarsChanged() end end)
+  hooksecurefunc(TOTEM, "Hide", function() if adopted then QueueIfBarsChanged() end end)
   frames[def.key] = CreateBar(def, {})
   buttons[def.key] = list
 end
@@ -1522,6 +1543,10 @@ function AB.Adopt()
   -- Portee (fonction globale de Blizzard sur les anciens clients)
   if type(_G.ActionButton_UpdateRangeIndicator) == "function" then
     hooksecurefunc("ActionButton_UpdateRangeIndicator", OnRange)
+  end
+  -- Clignotement de l'attaque auto (fonctions globales sur les anciens clients)
+  for _, fn in ipairs({ "ActionButton_StartFlash", "ActionButton_StopFlash" }) do
+    if type(_G[fn]) == "function" then hooksecurefunc(fn, function(b) if skins[b] then FlashChecked(b) end end) end
   end
   LayoutAll()
   AB.StartFader()
@@ -1971,6 +1996,8 @@ ev:SetScript("OnEvent", function(_, event)
       for b in pairs(owner) do HotkeyText(b) end
       AB.ApplyPagingBinds()   -- raccourcis de la Pagination suivent les touches des boutons
     end)
+  elseif event == "UPDATE_SHAPESHIFT_FORMS" or event == "UPDATE_MULTI_CAST_ACTIONBAR" then
+    if adopted then QueueIfBarsChanged() end
   elseif adopted then
     QueueLayout()
   end

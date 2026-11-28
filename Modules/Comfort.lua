@@ -349,8 +349,10 @@ local function SafeSkinExtra(b)
   end
 end
 
+-- Crochets de MerchantFrame_UpdateMerchantInfo / UpdateBuybackInfo : aussi appeles fenetre fermee (des dizaines de
+-- fois par seconde en changeant de zone), ou l'habillage des cases faisait ~23 Ko de garbage par appel
 local function LayoutMerchantItems()
-  if not merchantActive then return end
+  if not (merchantActive and MerchantFrame:IsShown()) then return end
   local numItems = GetMerchantNumItems()
   local page = MerchantFrame.page or 1
   for i = 1, _G.MERCHANT_ITEMS_PER_PAGE do
@@ -385,7 +387,7 @@ end
 -- Rachat : 12 cases sur toute la largeur (2 colonnes par page). Blizzard ne reaffiche que les
 -- cases 11-12, or LayoutMerchantItems a pu masquer les 1-10 (marchand avec peu ou pas d'articles).
 local function LayoutBuybackItems()
-  if not merchantActive then return end
+  if not (merchantActive and MerchantFrame:IsShown()) then return end
   local cols = MerchantPages() * 2
   for i = 1, _G.MERCHANT_ITEMS_PER_PAGE do
     local b = _G["MerchantItem" .. i]

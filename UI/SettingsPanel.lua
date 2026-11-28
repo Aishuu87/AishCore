@@ -13740,6 +13740,9 @@ function Build.ComfortQoL(container)
     ctx:Depends(cbFog, { colFog })
   end
 
+  -- Herbes et minerais sur la minimap : module desactive (restrictions de Blizzard, cf. MODULE_RULES dans Core.lua
+  -- et AishCore.toc). Section gardee en commentaire pour une reouverture eventuelle.
+  --[[
   -- Herbes et minerais sur la minimap (si le client sait sonder la minimap)
   local MMN = ns.Modules and ns.Modules.MinimapNodes
   if MMN and MMN.Available and MMN.Available() then
@@ -13817,6 +13820,7 @@ function Build.ComfortQoL(container)
     ctx:Add(pvHolder)
     ctx:Depends(cbMmn, { ddTipPos, slTip, cbTipCrop })
   end
+  --]]
 
   -- Curseur en combat (ex-page a part)
   ctx:Spacer(6)
