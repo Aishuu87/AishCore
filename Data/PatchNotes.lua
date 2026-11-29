@@ -8,6 +8,19 @@ local addonName, ns = ...
 
 ns.PatchNotes = {
   {
+    version = "4.8.8", date = "2026-11-29",
+    lines = {
+      { k = "h", link = { page = "resourceCircle" }, t = "Central Circle", fr = "Cercle central" },
+      { k = "li", lvl = 1, link = { page = "resourceCircle" }, t = "[Forever] Shaman: No need to enter combat once anymore to correctly see the Lightning/Water Shield charges.", fr = "[Forever] Chaman : Il ne sera plus nécessaire d’entrer une fois en combat pour visualiser correctement les charges de bouclier de foudre/eau." },
+      { k = "li", lvl = 1, link = { page = "resourceCircle" }, t = "[Forever] Shaman: Switching shields (Water/Lightning) during combat now correctly shows the remaining charges.", fr = "[Forever] Chaman : Changer de bouclier (eau/foudre) pendant un combat montrera correctement les charges restantes." },
+      { k = "h", link = { page = "extraBars" }, t = "Dynamic Bars", fr = "Barres dynamiques" },
+      { k = "li", lvl = 1, link = { page = "extraBars" }, t = "Drinks are no longer offered in \"Food & drinks\" when the player has no mana to restore.", fr = "Les boissons ne seront plus proposées dans la “Nourriture” lorsque le joueur ne possède pas de mana à restaurer." },
+      { k = "h", t = "Fixes", fr = "Correctifs" },
+      { k = "li", lvl = 1, link = false, t = "FIX: Found and fixed a bug that could sometimes send interface elements to the other side of the screen.", fr = "FIX : Détection et correction d’un bug qui pouvait parfois emmener des éléments d’interface à l’autre bout de l’écran." },
+      { k = "li", lvl = 1, link = false, t = "AishCore elements can no longer be moved while the options are closed, and each element is automatically locked when you are not on its settings page.", fr = "Les éléments de l’AishCore ne seront plus déplaçables quand les options sont fermées, et chaque élément sera automatiquement verrouillé lorsqu’on ne se trouve pas sur sa page de réglage." },
+    },
+  },
+  {
     version = "4.8.7", date = "2026-11-28",
     lines = {
       { k = "h", t = "General", fr = "Général" },

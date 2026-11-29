@@ -3040,7 +3040,7 @@ function ResourceCircle.SetDraggable(on)
     bar:SetMovable(true)
     bar:EnableMouse(true)
     bar:RegisterForDrag("LeftButton")
-    if ns.Nudge then ns.Nudge.Attach(bar) end   -- fleches = deplacement au pixel
+    if ns.Nudge then ns.Nudge.Attach(bar, nil, "resourceCircle") end   -- fleches = deplacement au pixel
     bar:SetScript("OnDragStart", function(self)
       -- Verrou relu A CHAUD : le drag est arme des l'ouverture du panneau (plus de bouton dedie),
       -- donc la case "Verrouiller la position" est le seul frein -- meme modele que unitBars.
@@ -4656,39 +4656,55 @@ function ResourceCircle.ShieldAuraEvent(_, event, unit, a1, a2)
 end
 
 -- Charges du bouclier en combat : meme recette que les modes d'auras (AuraTrackerContainer.lua). Un AuraContainer
--- natif, invisible, avec un slot filtre sur les spellIDs du bouclier : Blizzard ecrit lui-meme le nombre de charges
--- dans bar.secResText (SetApplicationCount), sans qu'aucune valeur secrete ne passe par Lua. A creer hors combat ;
--- tout se branche une seule fois dans initializeFrame (le bouton devient inaccessible des que l'aura est secrete).
+-- natif, invisible, PAR BOUCLIER (Foudre, Eau), filtre sur un seul rang : Blizzard ecrit lui-meme le nombre de
+-- charges (SetApplicationCount), sans qu'aucune valeur secrete ne passe par Lua. Un filtre multi-ID laisse le
+-- compteur vide en combat ; un seul conteneur filtre sur le bouclier porte a l'entree en combat ne suivait donc pas
+-- un changement de bouclier en combat. A creer hors combat ; tout se branche une seule fois dans initializeFrame
+-- (le bouton devient inaccessible des que l'aura est secrete).
+
+-- Familles de rangs : dans def.shieldNames, chaque nom anglais ferme la liste des rangs de son bouclier
+function ResourceCircle.ShieldFamilies(def)
+  if def._families then return def._families end
+  local fams, cur = {}, {}
+  for _, v in ipairs(def.shieldNames or {}) do
+    if type(v) == "number" then cur[#cur + 1] = v
+    elseif #cur > 0 then fams[#fams + 1] = cur; cur = {} end
+  end
+  if #cur > 0 then fams[#fams + 1] = cur end
+  def._families = fams
+  return fams
+end
+
+-- Rang filtre pour une famille : celui porte, sinon le plus haut deja vu sur l'aura, sinon le plus haut appris
+-- (sort = aura pour les boucliers). Jamais un rang inconnu : il ferait echouer le filtre entier.
+function ResourceCircle.ShieldFamilyId(def, fam)
+  local seen, known
+  for _, v in ipairs(fam) do
+    if v == def._activeId then return v end
+    if def._ids and def._ids[v] then seen = v end
+    if (IsPlayerSpell and IsPlayerSpell(v)) or (IsSpellKnown and IsSpellKnown(v)) then known = v end
+  end
+  return seen or known
+end
+
 function ResourceCircle.EnsureShieldNative(def)
   if InCombatLockdown() or not (bar and bar.secResText) then return end
-  -- Filtre limite aux rangs reellement vus sur ce client (un spellID inconnu fait echouer le filtre entier)
-  -- Un seul bouclier actif a la fois : filtre sur le dernier porte (foudre et eau cumules = filtre multi-ID,
-  -- compteur vide en combat). Aucun encore lu : tous les rangs vus.
-  local ids, sig = {}, {}
-  if def._activeId then
-    ids[def._activeId] = true; sig[1] = def._activeId
-  else
-    for v in pairs(def._ids or {}) do ids[v] = true; sig[#sig + 1] = v end
+  def._slots = def._slots or {}
+  for fi, fam in ipairs(ResourceCircle.ShieldFamilies(def)) do
+    local sid = ResourceCircle.ShieldFamilyId(def, fam)
+    if sid then ResourceCircle.EnsureShieldSlot(def, fi, sid) end
   end
-  -- Secours seulement tant qu'aucune aura n'a ete lue : rangs appris (sort = aura pour les boucliers), pour qu'un
-  -- /reload suivi d'un pull cree quand meme le bouton. Des qu'un rang est lu sur l'aura, le filtre ne garde que lui
-  -- (filtre multi-rangs : compteur vide en combat).
-  for _, v in ipairs((#sig == 0) and def.shieldNames or {}) do
-    if type(v) == "number" and not ids[v] then
-      local known = (IsPlayerSpell and IsPlayerSpell(v)) or (IsSpellKnown and IsSpellKnown(v))
-      if known then ids[v] = true; sig[#sig + 1] = v end
-    end
-  end
-  if #sig == 0 then return end
-  table.sort(sig)
-  sig = table.concat(sig, ",")
-  if def._nativeSig == sig then return end
-  def._nativeSig = sig
-  local c = def._native
-  if c then
-    local okF, errF = pcall(c.SetAuraGroupCandidateFilters, c, "aishShieldCharges", { includeSpellIDs = ids })
+end
+
+function ResourceCircle.EnsureShieldSlot(def, fi, sid)
+  local key = "aishShieldCharges" .. fi
+  local s = def._slots[fi]
+  if s then
+    if s.sid == sid then return end
+    s.sid = sid
+    local okF, errF = pcall(s.c.SetAuraGroupCandidateFilters, s.c, key, { includeSpellIDs = { [sid] = true } })
     if not okF then def._nativeErr = "filtre: " .. tostring(errF) end
-    if c.UpdateAllAuras then pcall(c.UpdateAllAuras, c) end
+    if s.c.UpdateAllAuras then pcall(s.c.UpdateAllAuras, s.c) end
     return
   end
   -- Meme recette que la grille native des icones (AuraTrackerContainer.lua, EnsureIconsNativeGrid) : conteneur
@@ -4698,11 +4714,12 @@ function ResourceCircle.EnsureShieldNative(def)
   -- (masque hors combat apres un /reload tant que le cercle n'est pas affiche), il ne le creait qu'a l'entree du
   -- 1er combat, aura deja secrete : bouton inaccessible, aucun compte jusqu'au combat suivant. Visibilite et
   -- opacite (pops) du cadre recopiees en alpha, cf. SyncShieldNative.
-  local ok, res = pcall(CreateFrame, "AuraContainer", nil, UIParent, "CustomAuraContainerTemplate")
-  if not ok or not res then def._nativeErr = "CreateFrame: " .. tostring(res); return end
-  c = res
-  def._native = c
-  ResourceCircle._shieldContainer = c
+  local ok, c = pcall(CreateFrame, "AuraContainer", nil, UIParent, "CustomAuraContainerTemplate")
+  if not ok or not c then def._nativeErr = "CreateFrame: " .. tostring(c); return end
+  s = { c = c, sid = sid }
+  def._slots[fi] = s
+  ResourceCircle._shieldContainers = ResourceCircle._shieldContainers or {}
+  table.insert(ResourceCircle._shieldContainers, c)
   local W, H = 60, 24
   c:SetSize(W, H)
   -- Au-dessus du cadre du texte secondaire (secResFrame, enfant d'UIParent, au-dessus des disques du cercle)
@@ -4718,7 +4735,8 @@ function ResourceCircle.EnsureShieldNative(def)
   c:Show()
   -- Opacite du cadre du texte secondaire suivie a chaque changement (pops, fondus), pas seulement au tick
   local f = bar.secResFrame
-  if f then
+  if f and not def._mirrorHooked then
+    def._mirrorHooked = true
     local function Mirror() ResourceCircle.MirrorShieldNative(def) end
     hooksecurefunc(f, "SetAlpha", Mirror)
     f:HookScript("OnShow", Mirror)
@@ -4730,9 +4748,9 @@ function ResourceCircle.EnsureShieldNative(def)
   pcall(c.SetFlowLayoutMaximumLineSize, c, W + 2)
   local src = bar.secResText
   local okA, errA = pcall(function()
-    c:AddAuraGroup("aishShieldCharges", "HELPFUL", {
+    c:AddAuraGroup(key, "HELPFUL", {
       maxFrameCount = 1,
-      candidateFilters = { includeSpellIDs = ids },
+      candidateFilters = { includeSpellIDs = { [sid] = true } },
       initializeFrame = function(btn)
         local okC, can = pcall(function() return btn.CanBeAccessedInContext and btn:CanBeAccessedInContext() end)
         if not (okC and can) then def._nativeErr = "bouton inaccessible"; return end
@@ -4762,13 +4780,14 @@ function ResourceCircle.EnsureShieldNative(def)
           if not (fmt and pcall(btn.SetApplicationCount, btn, fs, { formatter = fmt })) then
             btn:SetApplicationCount(fs, {})
           end
-          def._nativeFS, def._nativeBtn = fs, btn
+          s.fs, s.btn = fs, btn
           -- Tirets de deco sur le bouton aussi : Blizzard les montre / masque avec lui (bouclier tombe en combat)
-          def._nativeDL = btn:CreateFontString(nil, "OVERLAY", nil, 7)
-          def._nativeDR = btn:CreateFontString(nil, "OVERLAY", nil, 7)
-          ResourceCircle.StyleShieldNativeDeco(def)
+          s.dl = btn:CreateFontString(nil, "OVERLAY", nil, 7)
+          s.dr = btn:CreateFontString(nil, "OVERLAY", nil, 7)
+          def._nativeDeco = true
+          ResourceCircle.StyleShieldNativeDeco(s)
         end)
-        if okB then def._nativeBound = true else def._nativeErr = "init: " .. tostring(errB) end
+        if okB then s.bound = true; def._nativeBound = true else def._nativeErr = "init: " .. tostring(errB) end
       end,
       layout = { elementSpacing = 0, lineSpacing = 0, elementWidth = W, elementHeight = H, layoutIndex = 1 },
     })
@@ -4777,9 +4796,9 @@ function ResourceCircle.EnsureShieldNative(def)
   if c.UpdateAllAuras then pcall(c.UpdateAllAuras, c) end
 end
 
--- Tirets natifs : texte, police, couleur et ecart recopies des tirets du cercle (hors combat uniquement)
-function ResourceCircle.StyleShieldNativeDeco(def)
-  local fs, dl, dr = def._nativeFS, def._nativeDL, def._nativeDR
+-- Tirets natifs d'un conteneur : texte, police, couleur et ecart recopies des tirets du cercle (hors combat)
+function ResourceCircle.StyleShieldNativeDeco(s)
+  local fs, dl, dr = s.fs, s.dl, s.dr
   if not (fs and dl and dr and bar.secResDashL and bar.secResDashR) then return end
   pcall(function()
     for _, pair in ipairs({ { dl, bar.secResDashL }, { dr, bar.secResDashR } }) do
@@ -4797,61 +4816,71 @@ function ResourceCircle.StyleShieldNativeDeco(def)
   end)
 end
 
--- Opacite du conteneur = celle du cadre du texte secondaire quand le bouclier est attendu, 0 sinon. Le conteneur
--- reste affiche (alpha seulement) : masque, il ne suivrait plus l'aura et perdrait son bouton.
+-- Masque tous les conteneurs des charges (changement de ressource secondaire)
+function ResourceCircle.HideShieldNative()
+  for _, c in ipairs(ResourceCircle._shieldContainers or {}) do c:Hide() end
+end
+
+-- Opacite des conteneurs = celle du cadre du texte secondaire quand le bouclier est attendu, 0 sinon. Ils restent
+-- affiches (alpha seulement) : masques, ils ne suivraient plus l'aura et perdraient leur bouton. Seul le conteneur
+-- du bouclier porte a un bouton (filtres d'un seul rang).
 function ResourceCircle.MirrorShieldNative(def)
-  local c = def and def._native
-  if not c then return end
+  if not (def and def._slots) then return end
   local f = bar and bar.secResFrame
   local a = 0
   if def._nativeWanted and f and f:IsVisible() then
     local pa = UIParent:GetEffectiveAlpha()
     a = (pa and pa > 0) and (f:GetEffectiveAlpha() / pa) or f:GetAlpha()
   end
-  c:SetAlpha(a)
+  for _, s in pairs(def._slots) do s.c:SetAlpha(a) end
 end
 
--- Le conteneur suit la visibilite et l'opacite du texte secondaire (apparitions / pops compris)
+-- Les conteneurs suivent la visibilite et l'opacite du texte secondaire (apparitions / pops compris)
 function ResourceCircle.SyncShieldNative(def, applied)
-  local c = def._native
-  if not c then return end
+  if not (def._slots and next(def._slots)) then return end
   local f = bar.secResFrame
-  if f and (c:GetFrameStrata() ~= f:GetFrameStrata() or c:GetFrameLevel() <= f:GetFrameLevel()) then
-    c:SetFrameStrata(f:GetFrameStrata())
-    c:SetFrameLevel(f:GetFrameLevel() + 5)
+  for _, s in pairs(def._slots) do
+    local c = s.c
+    if f and (c:GetFrameStrata() ~= f:GetFrameStrata() or c:GetFrameLevel() <= f:GetFrameLevel()) then
+      c:SetFrameStrata(f:GetFrameStrata())
+      c:SetFrameLevel(f:GetFrameLevel() + 5)
+    end
+    if not c:IsShown() then c:Show() end
   end
   -- Seul l'etat "bouclier attendu" est pilote ici ; visibilite et opacite du cadre recopiees par MirrorShieldNative
   local vis = applied and bar:IsVisible() and bar.secResText:IsShown()
   def._nativeWanted = vis and true or false
-  if not c:IsShown() then c:Show() end
   ResourceCircle.MirrorShieldNative(def)
   -- Police / couleur recopiees hors combat, SEULEMENT quand elles changent : un widget deja lie ne doit pas etre
   -- retouche en continu (cf. AuraTrackerContainer.lua)
-  if def._nativeFS and not InCombatLockdown() then
-    -- Lectures possiblement secretes (notre texte a pu recevoir un compte secret) : tout dans un pcall, et une cle
-    -- secrete fait sauter le restylage de ce tour (jamais comparee)
-    local okK, fo, sz, fl, r, g, b, key = pcall(function()
-      local fo_, sz_, fl_ = bar.secResText:GetFont()
-      local r_, g_, b_ = bar.secResText:GetTextColor()
-      local k = string.format("%s|%s|%s|%.3f|%.3f|%.3f", tostring(fo_), tostring(sz_), tostring(fl_), r_ or 1, g_ or 1, b_ or 1)
-      if bar.secResDashL then
-        local dfo, dsz = bar.secResDashL:GetFont()
-        local dr_, dg_, db_ = bar.secResDashL:GetTextColor()
-        local _, _, _, lx = bar.secResDashL:GetPoint(1)
-        k = k .. string.format("|%s|%s|%s|%s|%.3f|%.3f|%.3f|%s", tostring(bar.secResDashL:GetText()),
-          tostring(bar.secResDashR and bar.secResDashR:GetText()), tostring(dfo), tostring(dsz), dr_ or 1, dg_ or 1, db_ or 1, tostring(lx))
+  if not def._nativeBound or InCombatLockdown() then return end
+  -- Lectures possiblement secretes (notre texte a pu recevoir un compte secret) : tout dans un pcall, et une cle
+  -- secrete fait sauter le restylage de ce tour (jamais comparee)
+  local okK, fo, sz, fl, r, g, b, key = pcall(function()
+    local fo_, sz_, fl_ = bar.secResText:GetFont()
+    local r_, g_, b_ = bar.secResText:GetTextColor()
+    local k = string.format("%s|%s|%s|%.3f|%.3f|%.3f", tostring(fo_), tostring(sz_), tostring(fl_), r_ or 1, g_ or 1, b_ or 1)
+    if bar.secResDashL then
+      local dfo, dsz = bar.secResDashL:GetFont()
+      local dr_, dg_, db_ = bar.secResDashL:GetTextColor()
+      local _, _, _, lx = bar.secResDashL:GetPoint(1)
+      k = k .. string.format("|%s|%s|%s|%s|%.3f|%.3f|%.3f|%s", tostring(bar.secResDashL:GetText()),
+        tostring(bar.secResDashR and bar.secResDashR:GetText()), tostring(dfo), tostring(dsz), dr_ or 1, dg_ or 1, db_ or 1, tostring(lx))
+    end
+    return fo_, sz_, fl_, r_, g_, b_, k
+  end)
+  if not okK or (issecretvalue and issecretvalue(key)) then return end
+  for _, s in pairs(def._slots) do
+    if s.fs then
+      if issecretvalue and issecretvalue(s.style) then s.style = nil end
+      if s.style ~= key then
+        s.style = key
+        pcall(function()
+          s.fs:SetFont(fo, sz, fl)
+          s.fs:SetTextColor(r or 1, g or 1, b or 1, 1)
+        end)
+        ResourceCircle.StyleShieldNativeDeco(s)
       end
-      return fo_, sz_, fl_, r_, g_, b_, k
-    end)
-    if not okK or (issecretvalue and issecretvalue(key)) then return end
-    if issecretvalue and issecretvalue(def._nativeStyle) then def._nativeStyle = nil end
-    if def._nativeStyle ~= key then
-      def._nativeStyle = key
-      pcall(function()
-        def._nativeFS:SetFont(fo, sz, fl)
-        def._nativeFS:SetTextColor(r or 1, g or 1, b or 1, 1)
-      end)
-      ResourceCircle.StyleShieldNativeDeco(def)
     end
   end
 end
@@ -4862,16 +4891,20 @@ SlashCmdList["AISHSHIELD"] = function(msg)
   local P = "|cff33aaff[Shield]|r "
   local def = secResDef
   -- /aishshield probe : carre rouge sur le bouton natif + texte natif en jaune (hors combat)
-  if msg == "probe" and def and def._nativeBtn and not InCombatLockdown() then
+  if msg == "probe" and def and def._slots and not InCombatLockdown() then
     local ok, err = pcall(function()
-      local b = def._nativeBtn
-      if not b._aishProbe then
-        b._aishProbe = b:CreateTexture(nil, "OVERLAY", nil, 6)
-        b._aishProbe:SetColorTexture(1, 0, 0, 0.6)
-        b._aishProbe:SetAllPoints(b)
+      for _, sl in pairs(def._slots) do
+        local b = sl.btn
+        if b then
+          if not b._aishProbe then
+            b._aishProbe = b:CreateTexture(nil, "OVERLAY", nil, 6)
+            b._aishProbe:SetColorTexture(1, 0, 0, 0.6)
+            b._aishProbe:SetAllPoints(b)
+          end
+          b._aishProbe:Show()
+          if sl.fs then sl.fs:SetTextColor(1, 1, 0, 1) end
+        end
       end
-      b._aishProbe:Show()
-      if def._nativeFS then def._nativeFS:SetTextColor(1, 1, 0, 1) end
     end)
     print(P .. "sonde : " .. (ok and "carre rouge pose sur le bouton, texte natif en jaune" or ("echec " .. tostring(err))))
   end
@@ -4881,13 +4914,14 @@ SlashCmdList["AISHSHIELD"] = function(msg)
     return tostring(v)
   end
   print(P .. "combat=" .. tostring(InCombatLockdown()) .. " def=" .. tostring(def and def.useShieldStacks)
-    .. " instID=" .. S(def and def._instID) .. " natif=" .. tostring(def and def._native ~= nil and def._native ~= false)
+    .. " instID=" .. S(def and def._instID) .. " natif=" .. tostring(def and def._slots ~= nil and next(def._slots) ~= nil)
     .. " lie=" .. tostring(def and def._nativeBound) .. " present=" .. tostring(def and def._present)
     .. " err=" .. tostring(def and def._nativeErr))
   if not (def and def.useShieldStacks) then return end
   -- Affichage natif : conteneur, bouton et texte (lectures protegees, le bouton peut etre interdit en combat)
-  local c, b, fs = def._native, def._nativeBtn, def._nativeFS
-  if c then
+  for fi, sl in pairs(def._slots or {}) do
+    local c, b, fs = sl.c, sl.btn, sl.fs
+    print(P .. string.format("  conteneur %d : filtre=%s lie=%s", fi, tostring(sl.sid), tostring(sl.bound)))
     local okB, bShown = pcall(function() return b and b:IsShown() end)
     local okT, txt = pcall(function() return fs and fs:GetText() end)
     local okV, fVis = pcall(function() return fs and fs:IsVisible() end)
@@ -4946,7 +4980,7 @@ function ResourceCircle.DetectSecondaryResource()
   if bar.secResText then bar.secResText:SetAlpha(1) end
   if bar.secResDashL then bar.secResDashL:SetAlpha(1) end
   if bar.secResDashR then bar.secResDashR:SetAlpha(1) end
-  if ResourceCircle._shieldContainer then ResourceCircle._shieldContainer:Hide() end
+  ResourceCircle.HideShieldNative()
 
   -- Désabonner l'ancien canal clone-stack avant d'en choisir un nouveau, sinon un vieux spellID resterait abonné indéfiniment.
   if _secResStackSubIDs and ns.Auras and ns.Auras.UnsubscribeCDMAuraStack then
@@ -5316,8 +5350,8 @@ function ResourceCircle.UpdateSecondaryResource()
         ResourceCircle.EnsureShieldNative(secResDef)
       end
       ResourceCircle.SyncShieldNative(secResDef, false)
-    elseif ResourceCircle._shieldContainer then
-      ResourceCircle._shieldContainer:Hide()
+    else
+      ResourceCircle.HideShieldNative()
     end
     if _secResWasApplied or bar.secResText:IsShown() then
       SetSecResShown(false)
@@ -5404,7 +5438,7 @@ function ResourceCircle.UpdateSecondaryResource()
     -- Bouton natif relie : c'est son texte qui affiche les charges ; le notre reste en place, transparent
     bar.secResText:SetAlpha(secResDef._nativeBound and 0 or 1)
     -- Tirets du cercle aussi : ceux du bouton natif les remplacent (masques avec lui quand le bouclier tombe)
-    local dashA = (secResDef._nativeBound and secResDef._nativeDL) and 0 or 1
+    local dashA = (secResDef._nativeBound and secResDef._nativeDeco) and 0 or 1
     if bar.secResDashL then bar.secResDashL:SetAlpha(dashA) end
     if bar.secResDashR then bar.secResDashR:SetAlpha(dashA) end
     local applied

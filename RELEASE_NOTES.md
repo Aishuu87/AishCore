@@ -1,5 +1,18 @@
 # AishCore
 
+## [v4.8.8](https://github.com/Aishuu87/AishCore/tree/v4.8.8) (2026-11-29)
+
+### Central Circle
+- ♾️Shaman: No need to enter combat once anymore to correctly see the Lightning/Water Shield charges.
+- ♾️Shaman: Switching shields (Water/Lightning) during combat now correctly shows the remaining charges.
+
+### Dynamic Bars
+- Drinks are no longer offered in "Food & drinks" when the player has no mana to restore.
+
+### Fixes
+- FIX: Found and fixed a bug that could sometimes send interface elements to the other side of the screen.
+- AishCore elements can no longer be moved while the options are closed, and each element is automatically locked when you are not on its settings page.
+
 ## [v4.8.7](https://github.com/Aishuu87/AishCore/tree/v4.8.7) (2026-11-28)
 
 ### General

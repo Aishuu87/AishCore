@@ -1689,7 +1689,7 @@ local function NewMover(key)
   fs:SetTextColor(1, 1, 1, 1)
   fs:SetText(Label(key))
   m.text = fs
-  if ns.Nudge then ns.Nudge.Attach(m) end   -- fleches = deplacement au pixel
+  if ns.Nudge then ns.Nudge.Attach(m, nil, "actionBars") end   -- fleches = deplacement au pixel
   m:SetScript("OnDragStart", function(self)
     if InCombatLockdown() then return end
     self:StartMoving()

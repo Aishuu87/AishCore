@@ -1255,6 +1255,9 @@ local function CreateContainer(name)
   container:SetFrameStrata("MEDIUM")
   container:SetFrameLevel(55)
   container:SetMovable(true)
+  -- Position geree par le profil seul : jamais par le cache de disposition du client (layout-local.txt), qui
+  -- replace a sa facon un cadre nomme deplace par StartMoving
+  if container.SetDontSavePosition then pcall(container.SetDontSavePosition, container, true) end
   container:EnableMouse(false)
   container:SetClampedToScreen(true)
   container:Show()       -- toujours visible pour WoW, jamais de Show/Hide en lockdown
@@ -1723,19 +1726,39 @@ PriorityBar.StopSlotGlow  = StopSlotGlow
 PriorityBar.GetSpellIcon  = function(sid) return GetSpellIcon(sid) end
 
 -- Positionnement des slots
-local function LayoutSlots()
+-- Ancrage des deux conteneurs : position glissee du profil (leftAnchor/rightAnchor) sinon decalages des sliders.
+-- Appele aussi seul (cf. Init) a chaque ecran de chargement et changement de taille / d'echelle d'ecran : un
+-- conteneur pouvait rester coince en haut a gauche de l'ecran en entrant en instance, jusqu'au prochain reglage.
+function PriorityBar.AnchorContainers()
   local cfg = ns.GetCfg("priorityBar") or {}
-  local size = cfg.iconSize or 34
-  local spacing = cfg.iconSpacing or 6
   local sideOffset = cfg.sideOffset or 150
   -- En spe tank, la barre de vie du joueur peut etre plus haute (unitBars.useTankHeight) :
-  -- verticalOffsetTank surcharge alors le decalage normal, pour ne pas avoir a rejouer le
-  -- reglage a chaque changement de spe.
+  -- verticalOffsetTank surcharge alors le decalage normal (pas de reglage a rejouer a chaque spe).
   local verticalOffset = cfg.verticalOffset or 0
   local UB = ns.Modules and ns.Modules.UnitBars
   if cfg.verticalOffsetTank and UB and UB.IsTankSpec and UB.IsTankSpec() then
     verticalOffset = cfg.verticalOffsetTank
   end
+  local function Place(c, side, defPoint, defX)
+    if not c then return end
+    c:ClearAllPoints()
+    local point = cfg[side .. "Anchor"]
+    if point then
+      c:SetPoint(point, UIParent, point, cfg[side .. "X"] or 0, cfg[side .. "Y"] or 0)
+      c._userPlaced = true
+    else
+      c._userPlaced = false
+      c:SetPoint(defPoint, UIParent, "CENTER", defX, verticalOffset)
+    end
+  end
+  Place(leftContainer, "left", "TOPLEFT", -sideOffset)
+  Place(rightContainer, "right", "TOPRIGHT", sideOffset)
+end
+
+local function LayoutSlots()
+  local cfg = ns.GetCfg("priorityBar") or {}
+  local size = cfg.iconSize or 34
+  local spacing = cfg.iconSpacing or 6
 
   local layoutDef = GetCurrentLayoutDef()
   local cols = layoutDef.cols
@@ -1749,29 +1772,7 @@ local function LayoutSlots()
   if leftContainer  then leftContainer:SetSize(containerW, containerH)  end
   if rightContainer then rightContainer:SetSize(containerW, containerH) end
 
-  -- Position custom du profil actif si disponible, sinon sideOffset par défaut
-  local pbCfg = ns.GetCfg("priorityBar") or {}
-
-  if leftContainer then
-    leftContainer:ClearAllPoints()
-    if pbCfg.leftAnchor then
-      leftContainer:SetPoint(pbCfg.leftAnchor, UIParent, pbCfg.leftAnchor, pbCfg.leftX or 0, pbCfg.leftY or 0)
-      leftContainer._userPlaced = true
-    else
-      leftContainer._userPlaced = false
-      leftContainer:SetPoint("TOPLEFT", UIParent, "CENTER", -sideOffset, verticalOffset)
-    end
-  end
-  if rightContainer then
-    rightContainer:ClearAllPoints()
-    if pbCfg.rightAnchor then
-      rightContainer:SetPoint(pbCfg.rightAnchor, UIParent, pbCfg.rightAnchor, pbCfg.rightX or 0, pbCfg.rightY or 0)
-      rightContainer._userPlaced = true
-    else
-      rightContainer._userPlaced = false
-      rightContainer:SetPoint("TOPRIGHT", UIParent, "CENTER", sideOffset, verticalOffset)
-    end
-  end
+  PriorityBar.AnchorContainers()
 
   -- Cacher tous les slots puis repositionner les actifs
   for i = 1, MAX_SLOTS do
@@ -3982,19 +3983,31 @@ function PriorityBar.Init()
     slotFrames[i]:Hide()
   end
 
-  LayoutSlots()
+  LayoutSlots()   -- pose aussi les positions sauvegardees (AnchorContainers)
 
-  -- Restaurer les positions sauvegardees
-  local cfg = ns.GetCfg("priorityBar") or {}
-  if cfg.leftAnchor then
-    leftContainer:ClearAllPoints()
-    leftContainer:SetPoint(cfg.leftAnchor, UIParent, cfg.leftAnchor, cfg.leftX or 0, cfg.leftY or 0)
-    leftContainer._userPlaced = true
-  end
-  if cfg.rightAnchor then
-    rightContainer:ClearAllPoints()
-    rightContainer:SetPoint(cfg.rightAnchor, UIParent, cfg.rightAnchor, cfg.rightX or 0, cfg.rightY or 0)
-    rightContainer._userPlaced = true
+  -- Reancrage des conteneurs apres chaque ecran de chargement (entree d'instance...) et changement de taille /
+  -- d'echelle d'ecran, en double (tout de suite et apres stabilisation). Conteneurs porteurs de boutons
+  -- securises : en combat, reporte a la fin du combat.
+  do
+    local anchorPending = false
+    local function Reanchor()
+      if InCombatLockdown() then anchorPending = true; return end
+      anchorPending = false
+      PriorityBar.AnchorContainers()
+    end
+    local af = CreateFrame("Frame")
+    af:RegisterEvent("PLAYER_ENTERING_WORLD")
+    af:RegisterEvent("DISPLAY_SIZE_CHANGED")
+    af:RegisterEvent("UI_SCALE_CHANGED")
+    af:RegisterEvent("PLAYER_REGEN_ENABLED")
+    af:SetScript("OnEvent", function(_, event)
+      if event == "PLAYER_REGEN_ENABLED" then
+        if anchorPending then Reanchor() end
+        return
+      end
+      Reanchor()
+      C_Timer.After(1.5, Reanchor)
+    end)
   end
 
   -- Charger la config des slots selon la spec active
@@ -5393,6 +5406,7 @@ function PriorityBar.EnableDrag(enable)
 
   local function OnDragStop(container, sideName)
     container:StopMovingOrSizing()
+    if container.SetUserPlaced then pcall(container.SetUserPlaced, container, false) end
     container._userPlaced = true
     local point, _, _, x, y = container:GetPoint()
     if ns.DB and ns.DB.priorityBar then
@@ -5408,7 +5422,7 @@ function PriorityBar.EnableDrag(enable)
       container:SetAlpha(1)
       container:EnableMouse(true)
       container:RegisterForDrag("LeftButton")
-      if ns.Nudge then ns.Nudge.Attach(container) end   -- fleches = deplacement au pixel
+      if ns.Nudge then ns.Nudge.Attach(container, nil, "priorityBar") end   -- fleches = deplacement au pixel
       container:SetScript("OnDragStart", function(self) self:StartMoving() end)
       container:SetScript("OnDragStop", function(self) OnDragStop(self, sideName) end)
       if not container.dragBg then
@@ -5422,9 +5436,18 @@ function PriorityBar.EnableDrag(enable)
         local slot = slotFrames[i]
         if slot and slot:GetParent() == container then
           slot:RegisterForDrag("LeftButton")
-          if ns.Nudge then ns.Nudge.Attach(slot, container) end   -- fleches = deplacement au pixel
-          slot:SetScript("OnDragStart", function() container:StartMoving() end)
-          slot:SetScript("OnDragStop", function() OnDragStop(container, sideName) end)
+          if ns.Nudge then ns.Nudge.Attach(slot, container, "priorityBar") end   -- fleches = deplacement au pixel
+          -- Conteneur relu au drag : un slot change de cote (SetParent de LayoutSlots) sans que le drag soit
+          -- rearme ; le conteneur capture ici deplacait alors l'autre cote
+          slot:SetScript("OnDragStart", function(s)
+            local c = s:GetParent()
+            if c == leftContainer or c == rightContainer then c:StartMoving() end
+          end)
+          slot:SetScript("OnDragStop", function(s)
+            local c = s:GetParent()
+            if c == leftContainer then OnDragStop(c, "left")
+            elseif c == rightContainer then OnDragStop(c, "right") end
+          end)
         end
       end
     else

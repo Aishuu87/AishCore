@@ -1041,6 +1041,48 @@ local function SyncGroupDetached(restore, el)
   end
 end
 
+-- Infobulles (tout cadre GameTooltip enfant d'UIParent : celles des addons, comme EllesmereUIGroupFinder, et pas
+-- seulement GameTooltip) et detail de la file d'attente (oeil de recherche de groupe) : visibles en vol. Marquees
+-- une fois (cachees comprises, pour qu'elles s'affichent sans delai), rendues a l'atterrissage.
+-- Infobulles maison de simples Frame (pas GameTooltip) : nommees ici, et toute Frame en strate TOOLTIP cachee au
+-- moment du passage (une infobulle l'est hors survol ; un cadre deja affiche en TOOLTIP n'est pas une infobulle).
+local TIP_NAMES = { "QueueStatusFrame", "LFGBrowseSearchEntryTooltip" }
+local TIP_SCAN = 0.5
+local tips = {}   -- [cadre] = true : SetIgnoreParentAlpha(true) pose par nous
+local tipClock = TIP_SCAN
+
+local function MarkTip(c)
+  if type(c) ~= "table" or tips[c] or fades[c] or not c.SetIgnoreParentAlpha or not CanTouch(c) or IsSecretFrame(c) then return end
+  -- Deja insensible : surveillee quand meme (reaffirmee si remise a zero), mais pas rendue a l'atterrissage
+  if c:IsIgnoringParentAlpha() then tips[c] = "keep"; return end
+  if pcall(c.SetIgnoreParentAlpha, c, true) then tips[c] = true end
+end
+
+local function SyncTooltips(restore, el)
+  if restore then
+    for c, v in pairs(tips) do
+      if v == "keep" then tips[c] = nil
+      elseif CanTouch(c) and pcall(c.SetIgnoreParentAlpha, c, false) then tips[c] = nil end
+    end
+    return
+  end
+  -- Reaffirme a chaque image sur les infobulles affichees : leur code d'affichage (Blizzard, skins) peut remettre
+  -- SetIgnoreParentAlpha(false) a chaque ouverture
+  for c in pairs(tips) do
+    if c:IsShown() and not c:IsIgnoringParentAlpha() and CanTouch(c) then pcall(c.SetIgnoreParentAlpha, c, true) end
+  end
+  tipClock = tipClock + (el or 0)
+  if tipClock < TIP_SCAN then return end
+  tipClock = 0
+  for _, name in ipairs(TIP_NAMES) do pcall(MarkTip, _G[name]) end
+  for _, c in ipairs({ UIParent:GetChildren() }) do
+    if not tips[c] and not (c.IsForbidden and c:IsForbidden()) and c.GetObjectType
+       and (c:GetObjectType() == "GameTooltip" or (c:GetFrameStrata() == "TOOLTIP" and not c:IsShown())) then
+      pcall(MarkTip, c)
+    end
+  end
+end
+
 local revealClock = 0
 local function UpdateReveal(el)
   StepFades(el)
@@ -1091,6 +1133,7 @@ local function SetUIHidden(on)
     end
     revealClock = 1   -- fenetres deja ouvertes : visibles des la premiere image
     detachClock = DETACH_SCAN   -- cadres de groupe : premier passage des la premiere image
+    tipClock = TIP_SCAN         -- infobulles : idem
     HookChat()
   else
     -- Atterrissage : les elements visibles le restent, l'interface remonte autour d'eux ; ils rendent l'alpha
@@ -1205,6 +1248,8 @@ local function OnUpdate(_, el)
   elseif next(stubBase) then SyncStubborn(true) end
   if uiHidden then SyncGroupDetached(false, el)
   elseif next(detached) and uiAlpha >= uiSavedAlpha then SyncGroupDetached(true) end
+  if uiHidden then SyncTooltips(false, el)
+  elseif next(tips) then SyncTooltips(true) end
   if uiHidden then UpdateReveal(el)
   elseif next(fades) then
     StepFades(el)
@@ -1254,12 +1299,19 @@ local function HideOverlay()
   driver:SetScript("OnUpdate", OnUpdate)
 end
 
+-- Buffs manquants coupes pendant tout le vol (alertes et leurs animations)
+local function SetMissingBuffsOff(on)
+  local MB = ns.Auras and ns.Auras.MissingBuffs
+  if MB and MB.SetTaxiMode then MB.SetTaxiMode(on) end
+end
+
 local function StartFlight(route, start)
   local cfg = Cfg()
   if not cfg.enabled or not route then return end
   demo = nil
   flight = NewFlight(route, start)
   SaveFlight()
+  SetMissingBuffsOff(true)
   ShowOverlay("BACKGROUND")
   if cfg.hideUI ~= false then SetUIHidden(true) end
 end
@@ -1292,6 +1344,7 @@ function EndFlight()
   pending = nil
   SaveFlight()
   SetUIHidden(false)
+  SetMissingBuffsOff(false)
   if preview then TaxiMode.SetPreview(true) else HideOverlay() end
 end
 

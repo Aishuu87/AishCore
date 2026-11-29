@@ -258,7 +258,7 @@ local function NewRound(name, prefix, secure)
     HideTip(self)
     WakeDriver()
   end)
-  if ns.Nudge then ns.Nudge.Attach(f) end   -- fleches = deplacement au pixel
+  if ns.Nudge then ns.Nudge.Attach(f, nil, "fishing") end   -- fleches = deplacement au pixel
   f:SetScript("OnDragStart", function(self)
     if preview and not Cfg()[prefix .. "Locked"] and not InCombatLockdown() then self:StartMoving() end
   end)

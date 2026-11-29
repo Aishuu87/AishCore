@@ -853,7 +853,7 @@ local function EnsureTurnBox()
     RefreshTurnBox()
     if self:IsMouseOver() then self:GetScript("OnEnter")(self) end
   end)
-  if ns.Nudge then ns.Nudge.Attach(b) end   -- fleches = deplacement au pixel
+  if ns.Nudge then ns.Nudge.Attach(b, nil, "comfortQoL") end   -- fleches = deplacement au pixel
   b:SetScript("OnDragStart", function(self) self:StartMoving() end)
   b:SetScript("OnDragStop", function(self)
     self:StopMovingOrSizing()

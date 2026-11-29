@@ -336,7 +336,7 @@ local function CreateTargetBar()
     f:SetPoint("TOP", WorldFrame, "TOP", ox, oy)
 
     -- Drag : disponible seulement quand le panel est ouvert et hors combat
-    if ns.Nudge then ns.Nudge.Attach(f) end   -- fleches = deplacement au pixel
+    if ns.Nudge then ns.Nudge.Attach(f, nil, "unitBars") end   -- fleches = deplacement au pixel
     f:HookScript("OnDragStart", function(self)
         if InCombatLockdown() then return end
         local panel = _G["AishCoreSettingsPanel"]
@@ -498,7 +498,7 @@ local function CreateTargetTargetBar()
     local tty = (db and db.tty) or -75
     f:SetPoint("CENTER", UIParent, "TOP", ttx, tty)
 
-    if ns.Nudge then ns.Nudge.Attach(f) end   -- fleches = deplacement au pixel
+    if ns.Nudge then ns.Nudge.Attach(f, nil, "unitBars") end   -- fleches = deplacement au pixel
     f:HookScript("OnDragStart", function(self)
         if InCombatLockdown() then return end
         local panel = _G["AishCoreSettingsPanel"]

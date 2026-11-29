@@ -145,6 +145,39 @@ local function IsConjured(itemID)
   return c
 end
 
+-- Boissons (mana sans vie dans l'infobulle) : ecartees de la nourriture pour un personnage sans mana
+local drinkCache = {}
+local function IsDrinkOnly(itemID)
+  local c = drinkCache[itemID]
+  if c ~= nil then return c end
+  local ok, data = pcall(C_TooltipInfo.GetItemByID, itemID)
+  if not (ok and data and data.lines) then return false end -- pas encore en cache : retenté plus tard
+  if C_Item.IsItemDataCachedByID and not C_Item.IsItemDataCachedByID(itemID) then
+    C_Item.RequestLoadItemDataByID(itemID)
+    return false
+  end
+  if not UseSpellReady(itemID) then return false end
+  local body = ""
+  for i, line in ipairs(data.lines) do
+    local t = line.leftText
+    if i > 1 and type(t) == "string" and not (issecretvalue and issecretvalue(t)) then body = body .. " " .. t:lower() end
+  end
+  local function Has(words)
+    for _, w in ipairs(words) do
+      if type(w) == "string" and w ~= "" and body:find(w:lower(), 1, true) then return true end
+    end
+    return false
+  end
+  c = Has({ _G.MANA, "mana" }) and not Has({ _G.HEALTH, "health", "points de vie" })
+  drinkCache[itemID] = c
+  return c
+end
+
+local function HasMana()
+  local mana = Enum and Enum.PowerType and Enum.PowerType.Mana or 0
+  return (UnitPowerMax("player", mana) or 0) > 0
+end
+
 -- Objets de connaissance de métier (traités, carnets, objets à étudier) : leur ligne "Utiliser :"
 -- parle de la connaissance du métier. Mot-clé par langue du client, cherché dans cette seule ligne
 -- (le texte d'ambiance entre guillemets ne compte pas).
@@ -310,6 +343,11 @@ local function ItemTags(itemID, bag, slot)
     end
     if STAT_SCROLLS[itemID] then tags.scroll = true; typed = true end
     if tags.food and IsConjured(itemID) then tags.conjured = true; tags.food = nil end
+    -- Boisson sans mana : aucune categorie (ni Gadgets par defaut)
+    if (tags.food or tags.conjured) and not HasMana() and IsDrinkOnly(itemID) then
+      tags.food, tags.conjured = nil, nil
+      return tags
+    end
     -- Sous-categorie non reconnue ("autre") mais amelioration d'arme d'apres l'infobulle : Huiles & pierres
     -- (sous-categorie 0 comprise : "Explosifs & appareils" en Retail, simple "autre" sur Forever)
     if (not typed or subClassID == SUB.explosive) and not tags.healthstone and IsWeaponEnhancement(itemID) then
@@ -807,7 +845,7 @@ local function GetBar(i)
   bar.mover.label:SetPoint("BOTTOM", bar.mover, "TOP", 0, 3)
   bar.mover:EnableMouse(true)
   bar.mover:RegisterForDrag("LeftButton")
-  if ns.Nudge then ns.Nudge.Attach(bar.mover, bar) end   -- fleches = deplacement au pixel
+  if ns.Nudge then ns.Nudge.Attach(bar.mover, bar, "extraBars") end   -- fleches = deplacement au pixel
   bar.mover:SetScript("OnDragStart", function() if not InCombatLockdown() then bar:StartMoving() end end)
   bar.mover:SetScript("OnDragStop", function()
     bar:StopMovingOrSizing()

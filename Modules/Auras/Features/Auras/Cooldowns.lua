@@ -310,6 +310,8 @@ function Cooldowns:Init()
     else cont:SetPoint("TOP", UIParent, "CENTER", x, y) end
     local lbl = cont:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
     lbl:SetPoint("BOTTOM", cont, "TOP", 0, 2); lbl:SetText("|cffffcc00"..L["AURASFEAT_ALT_DRAG_HINT"].."|r"); lbl:Hide()
+    -- Deplacement seulement GUI ouvert sur la page de ce mode (cf. ns.DragGuard, UI/Nudge.lua)
+    if _addon.DragGuard then _addon.DragGuard(cont, nil, "aurasCirclebars") end
     cont:SetScript("OnMouseDown", function(s, b)
         if b == "LeftButton" and IsAltKeyDown() then
             s._aishDragging = true

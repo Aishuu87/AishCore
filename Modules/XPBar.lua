@@ -3672,11 +3672,11 @@ local function CreateXPBar_LayoutTools()
   tfCoordText  = MakeCoordText(tooltipFrame)
   tfResizeHandle = MakeResizeHandle(tooltipFrame, OnTfResizeStop)
 
-  if ns.Nudge then ns.Nudge.Attach(levelBg) end   -- fleches = deplacement au pixel
+  if ns.Nudge then ns.Nudge.Attach(levelBg, nil, "xpBar") end   -- fleches = deplacement au pixel
   levelBg:SetScript("OnDragStart", OnLevelBgDragStart)
   levelBg:SetScript("OnDragStop",  OnLevelBgDragStop)
 
-  if ns.Nudge then ns.Nudge.Attach(tooltipFrame) end   -- fleches = deplacement au pixel
+  if ns.Nudge then ns.Nudge.Attach(tooltipFrame, nil, "xpBar") end   -- fleches = deplacement au pixel
   tooltipFrame:SetScript("OnDragStart", OnTooltipDragStart)
   tooltipFrame:SetScript("OnDragStop",  OnTooltipDragStop)
 end

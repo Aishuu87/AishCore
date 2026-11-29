@@ -757,7 +757,7 @@ local function CreateRowMover(row, group)
   m:EnableMouse(true)
   m:RegisterForDrag("LeftButton")
   m:Hide()
-  if ns.Nudge then ns.Nudge.Attach(m, row) end   -- fleches = deplacement au pixel
+  if ns.Nudge then ns.Nudge.Attach(m, row, "unitBars") end   -- fleches = deplacement au pixel
   m:SetScript("OnDragStart", function()
     if InCombatLockdown() then return end
     local panel = _G["AishCoreSettingsPanel"]

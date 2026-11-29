@@ -1443,7 +1443,7 @@ local function EnsureSlot(i)
     sl:EnableMouse(true)
     sl:RegisterForClicks("AnyUp", "AnyDown")
     sl:RegisterForDrag("LeftButton")
-    if _addon.Nudge then _addon.Nudge.Attach(sl, frame) end   -- fleches = deplacement au pixel
+    if _addon.Nudge then _addon.Nudge.Attach(sl, frame, "aurasMissingBuffs") end   -- fleches = deplacement au pixel
     sl:SetScript("OnDragStart", function()
         if not Cfg().locked then frame:StartMoving() end
     end)
@@ -1687,7 +1687,7 @@ local function EnsureFrame()
     frame:EnableMouse(true)
     frame:RegisterForClicks("AnyUp", "AnyDown")
     frame:RegisterForDrag("LeftButton")
-    if _addon.Nudge then _addon.Nudge.Attach(frame) end   -- fleches = deplacement au pixel
+    if _addon.Nudge then _addon.Nudge.Attach(frame, nil, "aurasMissingBuffs") end   -- fleches = deplacement au pixel
     frame:SetScript("OnDragStart", function(s)
         if not Cfg().locked then s:StartMoving() end
     end)
@@ -1802,7 +1802,7 @@ end
 -- GetSelfAura uniquement pour "no-cdm-entry" : peut seulement AJOUTER une presence, jamais la maintenir.
 function MissingBuffs.IsBurningRushActive()
     local cfg = Cfg()
-    if not cfg.enabled or not cfg.burningRushAlert then return false end
+    if not cfg.enabled or not cfg.burningRushAlert or MissingBuffs._taxi then return false end
     local class = _addon._playerClass or select(2, UnitClass("player"))
     if class ~= "WARLOCK" then return false end
 
@@ -2393,7 +2393,7 @@ function MissingBuffs.CheckPetInCombat()
         and PaladinCombatAuraChoices() or nil
     local ignored = (class == "HUNTER" and cfg.ignoreHunterPets) or (class == "WARLOCK" and cfg.ignoreWarlockPets)
         or (shout and MissingBuffs.IsIgnored(shout.settingsId))
-    if not cfg.enabled or ignored or (class ~= "HUNTER" and class ~= "WARLOCK" and not shout and not palAuras)
+    if not cfg.enabled or MissingBuffs._taxi or ignored or (class ~= "HUNTER" and class ~= "WARLOCK" and not shout and not palAuras)
        or UnitIsDeadOrGhost("player") or (cfg.ignoreBuffsWhileMounted and IsMounted and IsMounted())
        or (IsMounted and IsMounted())
        or (C_ChallengeMode and C_ChallengeMode.IsChallengeModeActive and C_ChallengeMode.IsChallengeModeActive()) then
@@ -3307,7 +3307,26 @@ function MissingBuffs.ShowPointsAlert(cfg)
     return false
 end
 
+-- Vol du Taxi Mode : module entierement coupe (alertes, alerte de combat, combos Animations 3D)
+function MissingBuffs.SetTaxiMode(on)
+    on = (on == true)
+    if on == (MissingBuffs._taxi == true) then return end
+    MissingBuffs._taxi = on
+    MissingBuffs.SyncBurningRush()
+    if on then
+        MissingBuffs.HideCombatPet()
+        MissingBuffs.HideAlert()
+    elseif not InCombatLockdown() then
+        MissingBuffs.RequestCheck()
+    end
+end
+
 function MissingBuffs.CheckForMissings()
+    if MissingBuffs._taxi then
+        MissingBuffs.HideCombatPet()
+        MissingBuffs.HideAlert()
+        return
+    end
     -- Gardefou dur : rien n'est evalue ni affiche en combat, passe avant meme previewMode -- un
     -- apercu laisse a tort actif (previewMode coince a true) bloquerait toute reevaluation, y
     -- compris ce garde-fou s'il passait apres, figeant l'alerte indefiniment. On force donc aussi

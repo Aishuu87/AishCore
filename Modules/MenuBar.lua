@@ -1153,7 +1153,7 @@ function MenuBar.Create(parent)
   grip.tex:SetColorTexture(1, 0.82, 0.2, 0.25)
   grip:EnableMouse(true)
   grip:RegisterForDrag("LeftButton")
-  if ns.Nudge then ns.Nudge.Attach(grip, frame) end   -- fleches = deplacement au pixel
+  if ns.Nudge then ns.Nudge.Attach(grip, frame, "menuBar") end   -- fleches = deplacement au pixel
   grip:SetScript("OnDragStart", function() frame:StartMoving() end)
   grip:SetScript("OnDragStop", function()
     frame:StopMovingOrSizing()

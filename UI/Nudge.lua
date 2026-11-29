@@ -17,30 +17,112 @@ local box, hint, kb
 local KEYS = { LEFT = { -1, 0 }, RIGHT = { 1, 0 }, UP = { 0, 1 }, DOWN = { 0, -1 } }
 local function NoOp() end
 
+-- GARDE DE DEPLACEMENT : un element ne se deplace (glisser, Alt+glisser, fleches) que GUI ouvert sur SA page de
+-- reglages. cats = id de page (cf. CATEGORIES de SettingsPanel.lua), liste d'ids, ou nil (pas de garde).
+function ns.DragAllowed(cats)
+  if cats == nil then return true end
+  local p = ns.SettingsPanel
+  if not (p and p:IsShown() and p.GetActiveCategory) then return false end
+  local cur = p:GetActiveCategory()
+  if cur == nil then return false end
+  if type(cats) == "table" then
+    for _, c in ipairs(cats) do if c == cur then return true end end
+    return false
+  end
+  return cats == cur
+end
+
+-- OnDragStart / OnDragStop filtres (sauvegarde de position comprise). Un glisser commence sur la bonne page va
+-- toujours a son terme (OnDragStop rejoue meme si le GUI s'est ferme entre-temps : sinon le cadre resterait
+-- accroche a la souris).
+local gatedFns = setmetatable({}, { __mode = "k" })
+local function GateFn(fn, ev)
+  if type(fn) ~= "function" or gatedFns[fn] then return fn end
+  local g
+  if ev == "OnDragStart" then
+    g = function(self, ...)
+      if not ns.DragAllowed(self._aishDragCats) then return end
+      self._aishDragOn = true
+      return fn(self, ...)
+    end
+  else
+    g = function(self, ...)
+      if not (self._aishDragOn or ns.DragAllowed(self._aishDragCats)) then return end
+      self._aishDragOn = nil
+      return fn(self, ...)
+    end
+  end
+  gatedFns[g] = true
+  return g
+end
+
+local function GateMove(f, cats)
+  if f._aishDragCats == nil then f._aishDragCats = cats end
+  if f._aishMoveGated then return end
+  f._aishMoveGated = true
+  local orig = f.StartMoving
+  f.StartMoving = function(s, ...)
+    if ns.DragAllowed(s._aishDragCats) then return orig(s, ...) end
+  end
+end
+
+--- handle : frame qui recoit le clic ; target : frame deplacee (handle par defaut). Scripts de drag presents ET
+--- poses plus tard filtres, StartMoving bloque hors de la page (couvre les Alt+glisser par OnMouseDown).
+function ns.DragGuard(handle, target, cats)
+  if not handle or cats == nil then return end
+  handle._aishDragCats = cats
+  GateMove(handle, cats)
+  if target and target ~= handle then GateMove(target, cats) end
+  if handle._aishScriptGated then return end
+  handle._aishScriptGated = true
+  for _, ev in ipairs({ "OnDragStart", "OnDragStop" }) do
+    local cur = handle:GetScript(ev)
+    if cur then handle:SetScript(ev, GateFn(cur, ev)) end
+  end
+  local origSet = handle.SetScript
+  handle.SetScript = function(s, ev, fn, ...)
+    if ev == "OnDragStart" or ev == "OnDragStop" then fn = GateFn(fn, ev) end
+    return origSet(s, ev, fn, ...)
+  end
+end
+
 -- Glisser de zero pixel : rejoue les scripts du module, position laissee telle quelle. Renvoie true si le module a
 -- accepte le deplacement (il a demande StartMoving : element deverrouille), sinon rien n'est sauvegarde.
+-- StartMoving / StopMovingOrSizing neutralises sur la cible ET sur la poignee et ses parents : une poignee
+-- reparentee (slots de la Priority Bar, passes d'un conteneur a l'autre) deplace son parent ACTUEL. Seule la cible
+-- retenue a l'Attach etait neutralisee : le vrai StartMoving partait sur l'autre conteneur, jamais arrete, qui
+-- suivait la souris et se posait n'importe ou. La cible est corrigee d'apres le cadre reellement deplace.
 local function Replay(h)
   local t = handles[h]
-  if not t or busy then return false end
+  if not t or busy or not ns.DragAllowed(h._aishDragCats) then return false end
   busy, started = true, nil
-  local oStart, oStop = rawget(t, "StartMoving"), rawget(t, "StopMovingOrSizing")
-  t.StartMoving = function(f) started = f end
-  t.StopMovingOrSizing = NoOp
+  local frames, saved = { t }, {}
+  local p = h
+  while p and p ~= UIParent do
+    if p ~= t then frames[#frames + 1] = p end
+    p = p:GetParent()
+  end
+  local function Grab(f) started = f end
+  for i, f in ipairs(frames) do
+    saved[i] = { rawget(f, "StartMoving"), rawget(f, "StopMovingOrSizing") }
+    f.StartMoving, f.StopMovingOrSizing = Grab, NoOp
+  end
   local ok
   local ds = h:GetScript("OnDragStart")
   if ds then
     pcall(ds, h, "LeftButton")
-    ok = started == t
+    ok = started ~= nil
     local stop = ok and h:GetScript("OnDragStop")
     if stop then pcall(stop, h) end
   else
     local md = h:GetScript("OnMouseDown")
     if md then pcall(md, h, "LeftButton") end
-    ok = started == t
+    ok = started ~= nil
     local mu = ok and h:GetScript("OnMouseUp")
     if mu then pcall(mu, h, "LeftButton") end
   end
-  t.StartMoving, t.StopMovingOrSizing = oStart, oStop
+  for i, f in ipairs(frames) do f.StartMoving, f.StopMovingOrSizing = saved[i][1], saved[i][2] end
+  if ok then handles[h] = started end
   busy = false
   return ok
 end
@@ -201,8 +283,11 @@ end)
 --- Rend une poignee de deplacement pilotable au clavier.
 --- handle : frame qui recoit le clic (porte OnDragStart/OnDragStop, ou OnMouseDown/OnMouseUp) ;
 --- target : frame reellement deplacee (StartMoving), handle par defaut.
-function N.Attach(handle, target)
-  if not handle or handles[handle] then return end
+--- cats : page(s) de reglages de l'element, seules pages ou il se deplace (cf. ns.DragGuard).
+function N.Attach(handle, target, cats)
+  if not handle then return end
+  ns.DragGuard(handle, target, cats)
+  if handles[handle] then return end
   handles[handle] = target or handle
   if hasGlobalUp then return end
   -- Client sans GLOBAL_MOUSE_UP : relachement du clic sur la poignee elle-meme

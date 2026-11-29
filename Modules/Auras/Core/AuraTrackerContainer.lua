@@ -1112,6 +1112,8 @@ local function EnsureIconsFlowContainer()
     dragLbl:SetPoint("BOTTOM", iconsFlowContainer, "TOP", 0, 4)
     dragLbl:SetText("|cffffcc00" .. (_addon.L and _addon.L["AURASFEAT_ALT_DRAG_HINT"] or "") .. "|r")
     dragLbl:Hide()
+    -- Deplacement seulement GUI ouvert sur la page de ce mode (cf. ns.DragGuard, UI/Nudge.lua)
+    if _addon.DragGuard then _addon.DragGuard(iconsFlowContainer, nil, "aurasIcons") end
     iconsFlowContainer:SetScript("OnMouseDown", function(s, b)
         if b == "LeftButton" and IsAltKeyDown() then
             s._aishDragging = true
@@ -2041,6 +2043,8 @@ local function EnsureIconsFlowContainerPet()
     iconsFlowContainerPet:SetClampedToScreen(true)
     if _addon.EnableMouseOnlyOnAlt then _addon.EnableMouseOnlyOnAlt(iconsFlowContainerPet) end
     iconsFlowContainerPet:SetPropagateMouseClicks(true)
+    -- Deplacement seulement GUI ouvert sur la page de ce mode (cf. ns.DragGuard, UI/Nudge.lua)
+    if _addon.DragGuard then _addon.DragGuard(iconsFlowContainerPet, nil, "aurasIcons") end
     iconsFlowContainerPet:SetScript("OnMouseDown", function(s, b)
         if b == "LeftButton" and IsAltKeyDown() then s:StartMoving() end
     end)
@@ -2462,6 +2466,8 @@ local function EnsureCircleBarsFlowContainer()
     dragLbl:SetPoint("BOTTOM", circleBarsFlowContainer, "TOP", 0, 4)
     dragLbl:SetText("|cffffcc00" .. (_addon.L and _addon.L["AURASFEAT_ALT_DRAG_HINT"] or "") .. "|r")
     dragLbl:Hide()
+    -- Deplacement seulement GUI ouvert sur la page de ce mode (cf. ns.DragGuard, UI/Nudge.lua)
+    if _addon.DragGuard then _addon.DragGuard(circleBarsFlowContainer, nil, "aurasFreebars") end
     circleBarsFlowContainer:SetScript("OnMouseDown", function(s, b)
         if b == "LeftButton" and IsAltKeyDown() then
             s._aishDragging = true
@@ -3217,6 +3223,8 @@ local function EnsureCircleBarsFlowContainerPet()
     circleBarsFlowContainerPet:SetClampedToScreen(true)
     if _addon.EnableMouseOnlyOnAlt then _addon.EnableMouseOnlyOnAlt(circleBarsFlowContainerPet) end
     circleBarsFlowContainerPet:SetPropagateMouseClicks(true)
+    -- Deplacement seulement GUI ouvert sur la page de ce mode (cf. ns.DragGuard, UI/Nudge.lua)
+    if _addon.DragGuard then _addon.DragGuard(circleBarsFlowContainerPet, nil, "aurasFreebars") end
     circleBarsFlowContainerPet:SetScript("OnMouseDown", function(s, b)
         if b == "LeftButton" and IsAltKeyDown() then s:StartMoving() end
     end)
@@ -3583,6 +3591,8 @@ local function EnsureFreeBarsFlowContainer()
     dragLbl:SetPoint("BOTTOM", freeBarsFlowContainer, "TOP", 0, 4)
     dragLbl:SetText("|cffffcc00" .. (_addon.L and _addon.L["AURASFEAT_ALT_DRAG_HINT"] or "") .. "|r")
     dragLbl:Hide()
+    -- Deplacement seulement GUI ouvert sur la page de ce mode (cf. ns.DragGuard, UI/Nudge.lua)
+    if _addon.DragGuard then _addon.DragGuard(freeBarsFlowContainer, nil, "aurasCirclebars") end
     freeBarsFlowContainer:SetScript("OnMouseDown", function(s, b)
         if b == "LeftButton" and IsAltKeyDown() then
             s._aishDragging = true
@@ -4417,6 +4427,8 @@ local function EnsureFreeBarsFlowContainerPet()
     freeBarsFlowContainerPet:SetClampedToScreen(true)
     if _addon.EnableMouseOnlyOnAlt then _addon.EnableMouseOnlyOnAlt(freeBarsFlowContainerPet) end
     freeBarsFlowContainerPet:SetPropagateMouseClicks(true)
+    -- Deplacement seulement GUI ouvert sur la page de ce mode (cf. ns.DragGuard, UI/Nudge.lua)
+    if _addon.DragGuard then _addon.DragGuard(freeBarsFlowContainerPet, nil, "aurasCirclebars") end
     freeBarsFlowContainerPet:SetScript("OnMouseDown", function(s, b)
         if b == "LeftButton" and IsAltKeyDown() then s:StartMoving() end
     end)
@@ -4870,6 +4882,8 @@ local function EnsureIconListFlowContainer()
     dragLbl:SetPoint("BOTTOM", iconListFlowContainer, "TOP", 0, 4)
     dragLbl:SetText("|cffffcc00" .. (_addon.L and _addon.L["AURASFEAT_ALT_DRAG_HINT"] or "") .. "|r")
     dragLbl:Hide()
+    -- Deplacement seulement GUI ouvert sur la page de ce mode (cf. ns.DragGuard, UI/Nudge.lua)
+    if _addon.DragGuard then _addon.DragGuard(iconListFlowContainer, nil, "aurasIconlist") end
     iconListFlowContainer:SetScript("OnMouseDown", function(s, b)
         if b == "LeftButton" and IsAltKeyDown() then
             s._aishDragging = true
@@ -5575,6 +5589,8 @@ local function EnsureIconListFlowContainerPet()
     iconListFlowContainerPet:SetClampedToScreen(true)
     if _addon.EnableMouseOnlyOnAlt then _addon.EnableMouseOnlyOnAlt(iconListFlowContainerPet) end
     iconListFlowContainerPet:SetPropagateMouseClicks(true)
+    -- Deplacement seulement GUI ouvert sur la page de ce mode (cf. ns.DragGuard, UI/Nudge.lua)
+    if _addon.DragGuard then _addon.DragGuard(iconListFlowContainerPet, nil, "aurasIconlist") end
     iconListFlowContainerPet:SetScript("OnMouseDown", function(s, b)
         if b == "LeftButton" and IsAltKeyDown() then s:StartMoving() end
     end)
