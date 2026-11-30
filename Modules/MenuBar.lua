@@ -724,6 +724,7 @@ function Strip:NewSlot()
     b.hl:SetPoint("BOTTOMRIGHT", b.icon, "BOTTOMRIGHT", 3, -3)
     b.hl:Hide()
     b:RegisterForDrag("LeftButton")
+    if ns.AttachCursor then ns.AttachCursor(b, "preview") end   -- curseur : clic = choix du raccourci
     b:SetScript("OnClick", function(self2, button)
       if self2._dragged then return end
       if S.onSlotClick then S.onSlotClick(self2, button) end

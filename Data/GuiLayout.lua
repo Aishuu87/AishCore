@@ -894,6 +894,7 @@ ns.GUI_LAYOUT = {
       { [1] = "chat.bgHover" },
       { [1] = "chat.bgStyle", [2] = "chat.bgPad", [3] = "chat.bgColor" },
       { [1] = "chat.bgEdge", [2] = "chat.bgBorderSize", [3] = "chat.bgBorderColor" },
+      { [1] = "chat.bgFeather" },
     } },
     ["CHAT_SEC_ANIM"] = { cols = 5, rows = {
       { [1] = "chat.animPush" },
@@ -906,8 +907,9 @@ ns.GUI_LAYOUT = {
       { [1] = "chat.lootIcons", [2] = "chat.cleanXP", [3] = "chat.cleanQuest", [4] = "chat.cleanFriends" },
       { [1] = "chat.cleanMoney", [2] = "chat.cleanSkill", [3] = "chat.hideChannelLeave", [4] = "chat.hideAFK" },
       { [1] = "chat.cleanCurrency", [2] = "chat.cleanRep", [3] = "chat.shortChannels", [4] = "chat.webLinks" },
-      { [1] = "chat.cleanLoot", [2] = "chat.cleanHonor", [3] = "chat.cleanZone" },
+      { [1] = "chat.cleanLoot", [2] = "chat.cleanHonor", [3] = "chat.cleanZone", [4] = "chat.hideChannelChange" },
       { [1] = "chat.othersLootQuality", [3] = "chat.zoneDelay" },
+      { [1] = "chat.playerLevel", [2] = "chat.guildNote" },
       { [1] = "__div:6" },
     }, labels = {
       ["chat.zoneDelay"] = { frFR = "Temporisation au changement de zone (s)", enUS = "Delay on zone change (s)" },

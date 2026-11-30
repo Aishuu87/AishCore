@@ -79,6 +79,10 @@ habille et on anime leurs lignes, on ne les remplace pas.
   ligne à 0 cachée (`Hide`, liens non cliquables), réaffichée par nous. Posé chaque image (`UpdateLines`) et juste
   après chaque `RefreshDisplay` (hook `HoldAlphas`, sinon une image en pleine opacité).
 - Ombre par ligne : `SetAlpha` n'agit pas sur un dégradé → alpha intégré aux couleurs du dégradé (`SetGrad`).
+- Fondu vertical de l'ombre (`bgFeather`) : bandes au-dessus et en dessous de **chaque** ligne (`Chat._RowCaps`,
+  3 morceaux calqués sur ceux de la ligne), opacité = écart avec la ligne voisine (continu pendant le fondu ligne par
+  ligne, rien entre deux lignes égales). Texture `Media/UI/ChatShadowCap.tga` (alpha = x linéaire × 1 − smoothstep
+  en y). Aperçu du GUI idem.
 - Masquage des boutons / barre de défilement : alpha 0 tenu par un surveillant (OnUpdate) + souris coupée.
 - Messages épurés : `ChatFrameUtil.AddMessageEventFilter` (repli `ChatFrame_AddMessageEventFilter`), posés / retirés
   par `Chat.UpdateFilters` (module actif **et hors instance**, revu à chaque PLAYER_ENTERING_WORLD / ZONE_CHANGED_NEW_AREA). Gabarits
@@ -86,6 +90,12 @@ habille et on anime leurs lignes, on ne les remplace pas.
 - Zones : notices `YOU_CHANGED / YOU_JOINED / YOU_LEFT` des canaux de zone (`zoneChannelID ~= 0`) masquées,
   ligne « Ancienne > Nouvelle » écrite sur `ZONE_CHANGED_NEW_AREA` (et changement de zone par écran de chargement),
   après `zoneDelay` s de zone stable (va-et-vient sur une frontière : une seule ligne, ou aucune).
+- « Changé de canal » (`hideChannelChange`) : notice `YOU_CHANGED` masquée, tout canal.
+- XP en double (quête rendue, zone découverte : message système + gain d'XP) : `XPDup`, même montant d'une autre
+  source < 2 s dans la même fenêtre → masqué (le filtre est appelé une fois par fenêtre).
+- Niveau / note de guilde après le nom (`playerLevel`, `guildNote`) : **à l'affichage** (`PlayerInfo`, dans
+  `RewriteLine`), seul le lien de l'auteur (`|Hplayer:nom:lineID`). Sources : liste de guilde (`GUILD_ROSTER_UPDATE`),
+  `UnitLevel` (groupe), `C_FriendList.GetFriendInfo`. Aucun filtre sur les canaux des joueurs.
 
 ## Règles anti-taint (Midnight) — ne pas assouplir
 

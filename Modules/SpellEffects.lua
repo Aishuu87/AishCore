@@ -2842,7 +2842,9 @@ local function ScanAuraCombos()
       -- Ne pas forcer un source manquant à "debuff" (cf. AuraSourceIsPlayerBuff).
       local source = info and info.source
       local present
-      if AuraSourceIsPlayerBuff(source) then
+      if auraID == SpellEffects.MW5_KEY then
+        present = SpellEffects.MW5Active()
+      elseif AuraSourceIsPlayerBuff(source) then
         present = IsAuraActiveViaCDM("player", auraID)
       else
         present = UnitExists("target") and IsAuraActiveViaCDM("target", auraID)
@@ -2873,6 +2875,63 @@ local function ScanAuraCombos()
       _auraPresence[auraID] = nil
       SpellEffects.StopAuraSustained(auraID)
     end
+  end
+end
+
+-- Forever : pseudo-aura "Armes du Maelstrom (5)" (408505). En combat les stacks sont secrets et aucun glow n'est
+-- envoye. A 5 stacks, Eclair devient instantane : on lit sa duree d'incantation (castTime == 0) toutes les 0,1 s.
+-- Hors combat : lecture exacte des stacks. Faux positif possible : Rapidite de la nature (16188) quand lisible.
+SpellEffects.MW5_KEY = 9000007
+do
+  local mw5 = { SPELL = 408505, BOLT = 403, NS = 16188, last = false, castTime = nil, secret = false }
+  SpellEffects._mw5 = mw5
+
+  local function Secret(v) return issecretvalue and issecretvalue(v) end
+
+  -- Duree d'incantation d'Eclair (rang le plus haut connu, via le nom) ; nil si illisible
+  function mw5.CastTime()
+    local name = C_Spell.GetSpellName(mw5.BOLT)
+    local ok, info = pcall(C_Spell.GetSpellInfo, name or mw5.BOLT)
+    if not (ok and info) then return nil end
+    local ct = info.castTime
+    mw5.secret = Secret(ct)
+    if ct == nil or mw5.secret then return nil end
+    return tonumber(ct)
+  end
+
+  function SpellEffects.MW5Active()
+    if not ns.IsForever then return false end
+    local ok, a = pcall(C_UnitAuras.GetPlayerAuraBySpellID, mw5.SPELL)
+    if ok and not InCombatLockdown() then
+      if not a then return false end
+      local app = a.applications
+      if app ~= nil and not Secret(app) then return (tonumber(app) or 0) >= 5 end
+    end
+    local ct = mw5.CastTime()
+    mw5.castTime = ct
+    if ct ~= 0 then return false end
+    local okN, ns_ = pcall(C_UnitAuras.GetPlayerAuraBySpellID, mw5.NS)
+    if okN and ns_ ~= nil and not Secret(ns_) then return false end  -- Rapidite de la nature
+    return true
+  end
+
+  if ns.IsForever and select(2, UnitClass("player")) == "SHAMAN" then
+    ns.NewTicker(0.1, function()
+      local cfg = ns.GetCfg("spellEffects")
+      local combo = cfg and cfg.auraCombos and cfg.auraCombos[SpellEffects.MW5_KEY]
+      if not (combo and #combo > 0) then return end
+      local now = SpellEffects.MW5Active()
+      if now ~= mw5.last then mw5.last = now; ScanAuraCombos() end
+    end)
+  end
+
+  -- /aamw5 : diagnostic (duree d'Eclair lue, secrete ou non, etat)
+  SLASH_AAMW5_1 = "/aamw5"
+  SlashCmdList["AAMW5_"] = function()
+    local active = SpellEffects.MW5Active()
+    mw5.castTime = mw5.CastTime()
+    print(string.format("|cff33bbff[MW5]|r castTime=%s secret=%s combat=%s actif=%s",
+      tostring(mw5.castTime), tostring(mw5.secret), tostring(InCombatLockdown()), tostring(active)))
   end
 end
 

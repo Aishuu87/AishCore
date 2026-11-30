@@ -1,6 +1,6 @@
 -- UI/ModuleHoverOverlay.lua
 -- Survol GUI -> lien direct vers la section de reglages : survoler un module a l'ecran affiche un
--- highlight (lueur, nom, aide "Clic droit : Regler") ; clic droit sur le highlight : saut vers sa section.
+-- highlight (lueur, nom, curseur "interaction") ; clic droit sur le highlight : saut vers sa section.
 local addonName, ns = ...
 local L = ns.L
 
@@ -220,7 +220,7 @@ local function BuildEntries()
   return list
 end
 
--- WIDGETS : un seul highlight (lueur + nom + aide "Clic droit"), repositionne sur la frame survolee.
+-- WIDGETS : un seul highlight (lueur + nom), repositionne sur la frame survolee.
 local highlight
 local hoveredFrame, hoveredCategory, hoveredEntry
 local HL_PAD   = 0   -- collé a l'element : la lueur part de la bordure de la hitbox (cf. BoxFor)
@@ -330,19 +330,6 @@ local function EnsureWidgets()
   txt:SetFrameLevel(LVL_TEXT)
   highlight.nameText = SlugText(txt, 10)
   highlight.nameText:SetPoint("BOTTOMLEFT", highlight, "TOPLEFT", 2, 2)
-  -- Aide "Clic droit : Regler" au centre de l'element (sous lui s'il est trop petit), en fondu a chaque survol
-  -- (cadre propre : l'anneau SLUG suit l'alpha)
-  local hint = CreateFrame("Frame", nil, highlight)
-  hint:SetAllPoints(highlight)
-  hint:SetFrameLevel(LVL_TEXT)
-  hint.text = SlugText(hint, 8)
-  hint.text:SetText(L["MODULEHOVER_HINT"])
-  hint.text:SetTextColor(0.9, 0.9, 0.9, 1)
-  local ag = hint:CreateAnimationGroup()
-  local fade = ag:CreateAnimation("Alpha")
-  fade:SetFromAlpha(0); fade:SetToAlpha(0.85); fade:SetDuration(0.35); fade:SetSmoothing("OUT")
-  ag:SetToFinalAlpha(true)
-  highlight._hint, highlight._hintAG = hint, ag
   highlight:Hide()
 end
 
@@ -352,7 +339,7 @@ local function ShowHighlight(frame, category, onModulesPage)
   hoveredCategory = category
   highlight.nameText:SetText(EntryName(hoveredEntry))
   highlight.nameText:SetShown(not onModulesPage)
-  -- Fond noir a 50 % (masque l'element, l'aide "Clic droit" reste lisible) ; nom : couleur des hitbox
+  -- Fond noir a 50 % ; nom : couleur des hitbox
   -- (ns.HitboxColor) ; liseré et lueur : "Lueur" des Couleurs Thematiques
   local r, g, b = ns.HitboxColor()
   local gr, gg, gb = GlowRGB()
@@ -364,28 +351,17 @@ local function ShowHighlight(frame, category, onModulesPage)
   highlight:SetPoint("TOPLEFT", frame, "TOPLEFT", -HL_PAD, HL_PAD)
   highlight:SetPoint("BOTTOMRIGHT", frame, "BOTTOMRIGHT", HL_PAD, -HL_PAD)
   highlight:Show()
-  -- Au centre si le cadre a la place (taille lisible : celle des conteneurs d'auras peut etre secrete), sinon dessous
-  local hintText = highlight._hint.text
-  local inside = false
-  pcall(function()
-    local w, h = frame:GetSize()
-    inside = w >= hintText:GetStringWidth() + 12 and h >= hintText:GetStringHeight() + 8
-  end)
-  hintText:ClearAllPoints()
-  if inside then
-    hintText:SetPoint("CENTER", frame, "CENTER", 0, 0)
-  else
-    hintText:SetPoint("TOP", highlight, "BOTTOM", 0, -3)
-  end
-  highlight._hint:SetAlpha(0)
-  highlight._hintAG:Stop()
-  highlight._hintAG:Play()
+  -- Curseur "interaction" : le clic droit ouvre les reglages (masque tout seul quand la souris sort)
+  if ns.ShowCursorBadge then ns.ShowCursorBadge(highlight, "interact") end
 end
 
 local function HideHighlight()
   hoveredFrame    = nil
   hoveredCategory = nil
-  if highlight then highlight:Hide() end
+  if highlight then
+    if ns.HideCursorBadge then ns.HideCursorBadge(highlight) end
+    highlight:Hide()
+  end
 end
 
 -- IsVisible() ne regarde QUE la chaine Show/Hide -- il reste vrai a alpha 0. Or la plupart des modules

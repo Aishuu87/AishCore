@@ -1671,7 +1671,11 @@ function Build.ResourceCircle(container)
       local slOrbGlow = SW.CreateSlider(container, L["SETTINGS_GLOW_SIZE"], 1.2, 4, 0.05, _w3)
       BindSlider(slOrbGlow, "resourceCircle", dp.."glowSize")
       if not DBGet("resourceCircle", dp.."glowSize") then slOrbGlow:SetValue(2.2) end
-      ctx:AddRowCentered(8, slOrbGlow)
+      -- Couleur des orbes a 5 stacks (compte lu par la duree d'Eclair seulement, cf. mw.CastCount)
+      local colOrbMax = SW.CreateColorButton(container, L["SETTINGS_ORB_MAX_COLOR"], _w3)
+      BindColorButton(colOrbMax, "resourceCircle", dp.."maxColor")
+      if not DBGet("resourceCircle", dp.."maxColor") then colOrbMax:SetColor(0.45, 0.90, 1.00, 1) end
+      ctx:AddRow(8, slOrbGlow, colOrbMax)
     end
   end
 
@@ -2450,6 +2454,7 @@ function Build.ResourceCircle(container)
     bgClick:SetAllPoints()
     bgClick:SetFrameLevel(rcBox:GetFrameLevel() + 1)
     bgClick:RegisterForClicks("RightButtonUp")
+    ns.AttachCursor(bgClick, "preview")   -- curseur : clic droit = reglages
     bgClick:SetScript("OnClick", function()
       PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
       RcOpenSec(L["SETTINGS_SEC_VISIBILITY"])
@@ -2504,6 +2509,7 @@ function Build.ResourceCircle(container)
         local z = CreateFrame("Button", nil, zl)
         z:SetFrameLevel(zl:GetFrameLevel() + level)
         z:RegisterForClicks("RightButtonUp")
+        ns.AttachCursor(z, "preview")   -- curseur : clic droit = reglages
         z:SetPoint("TOPLEFT", target, "TOPLEFT", -pad, pad)
         z:SetPoint("BOTTOMRIGHT", target, "BOTTOMRIGHT", pad, -pad)
         local hl = z:CreateTexture(nil, "OVERLAY")
@@ -2740,6 +2746,7 @@ function Build.OutOfCombat(container)
     local st = CreateFrame("Button", nil, box)
     st:SetFrameLevel(box:GetFrameLevel() + 2)
     st:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    ns.AttachCursor(st, "preview")   -- curseur : clic droit = reglages
     st:SetScript("OnClick", function(_, btn)
       PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
       if btn == "RightButton" then OpenSection(CIRCLES[sel].vis) else Select(k) end
@@ -2837,6 +2844,7 @@ function Build.OutOfCombat(container)
     local z = CreateFrame("Button", nil, zl)
     z:SetFrameLevel(zl:GetFrameLevel() + level)
     z:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+    ns.AttachCursor(z, "preview")   -- curseur : clic droit = reglages
     z:SetPoint("TOPLEFT", target, "TOPLEFT", -pad, pad)
     z:SetPoint("BOTTOMRIGHT", target, "BOTTOMRIGHT", pad, -pad)
     local hl = z:CreateTexture(nil, "OVERLAY")
@@ -3966,6 +3974,8 @@ local PSEUDO_SPELLS_3D = {
   [9000004] = { name = L["SETTINGS_PSEUDO_MAELSTROM_5"],   icon = 136063,  specID = 263  },
   [9000005] = { name = L["SETTINGS_PSEUDO_MAELSTROM_8"],   icon = 136063,  specID = 263  },
   [9000006] = { name = L["SETTINGS_PSEUDO_MAELSTROM_10"],  icon = 136063,  specID = 263  },
+  -- Forever : Armes du Maelstrom a 5 stacks, section Auras seulement (cf. SpellEffects.MW5_KEY)
+  [9000007] = { name = L["SETTINGS_PSEUDO_MAELSTROM_5_EXACT"], icon = 136063, auraOnly = true },
   -- Alerte "Buffs manquants" : familier en Passif (specID nil = jamais dans la liste des sorts de spe)
   [9000010] = { name = L["SETTINGS_PSEUDO_PET_PASSIVE"], icon = "Interface\\Icons\\Ability_Seal" },
   -- Forever : familier mecontent (cf. ns.MISSING_PET_UNHAPPY_KEY)
@@ -7994,9 +8004,33 @@ function Build.SpellEffects(container)
     end
     local function sortGroup(t)
       -- ns.FoldAccentsLower (Core.lua), cf. commentaire plus haut sur `filtered`.
+      -- Meme nom : tri par rang (chiffre du sous-texte), puis par ID
+      local function Rank(id)
+        local ok, sub = pcall(C_Spell.GetSpellSubtext, id)
+        return ok and type(sub) == "string" and tonumber(sub:match("%d+")) or 0
+      end
       table.sort(t, function(a, b)
-        return ns.FoldAccentsLower(GetSpellInfo3D(a.id) or "") < ns.FoldAccentsLower(GetSpellInfo3D(b.id) or "")
+        local na, nb = ns.FoldAccentsLower(GetSpellInfo3D(a.id) or ""), ns.FoldAccentsLower(GetSpellInfo3D(b.id) or "")
+        if na ~= nb then return na < nb end
+        local ra, rb = Rank(a.id), Rank(b.id)
+        if ra ~= rb then return ra < rb end
+        return a.id < b.id
       end)
+    end
+    -- Forever : auras inconnues du CDM (IDs Retail gardes dans la liste) masquees, sauf en mode admin
+    if ns.IsForever and not (ns.Auras and ns.Auras._adminMode == true) then
+      local cdmSet = ns.Auras and ns.Auras.GetCDMAuraSpellSet and ns.Auras.GetCDMAuraSpellSet()
+      if cdmSet then
+        for _, group in ipairs({ buffs, debuffs }) do
+          for i = #group, 1, -1 do
+            if not cdmSet[group[i].id] then table.remove(group, i) end
+          end
+        end
+      end
+    end
+    -- Forever, chaman : Armes du Maelstrom a 5 stacks (pseudo-aura, cf. SpellEffects.MW5_KEY)
+    if ns.IsForever and select(2, UnitClass("player")) == "SHAMAN" then
+      buffs[#buffs + 1] = { id = 9000007, info = { source = "buff" } }
     end
     sortGroup(buffs)
     sortGroup(debuffs)
@@ -8062,6 +8096,11 @@ function Build.SpellEffects(container)
           RefreshAnimList()
           RefreshAnimEditor()
         end, auraCombos)
+        -- Rang du sort (Forever : un totem / buff par rang, meme nom) en suffixe grise
+        local okR, sub = pcall(C_Spell.GetSpellSubtext, sid)
+        if okR and type(sub) == "string" and sub:find("%d") and not row._isForeign then
+          row.label:SetText((row.label:GetText() or "") .. " |cff888888(" .. sub .. ")|r")
+        end
         row:SetPoint("TOPLEFT", seAuraList, "TOPLEFT", 0, -yy)
         row:SetSelected(seActiveSection == "auras" and sid == seSelectedAuraID)
         seAuraList._rows[#seAuraList._rows + 1] = row
@@ -8419,13 +8458,14 @@ function Build.SpellEffects(container)
     local isBurningRush = (seActiveSection == "missingBuffs")
       and ns.Auras and key == ns.Auras.MISSING_WARLOCK_BURNING_RUSH
     if seActiveSection ~= "auras" and not isBurningRush then return end
+    if PSEUDO_SPELLS_3D[key] then return end   -- pseudo-aura (ex. Armes du Maelstrom (5)) : rien a epingler
     local Auras = ns.Auras
     if not (Auras and Auras.PinAuraToCDM) then return end
     local ok, msg = Auras.PinAuraToCDM(key, true)
     if not ok then ok, msg = Auras.PinAuraToCDM(key, false) end
     if not ok then
       print(string.format("|cffff4444[AishCore]|r Impossible d'epingler %s au Cooldown Manager natif (%s) -- "
-        .. "l'animation soutenue de ce combo pourrait ne jamais se declencher.", tostring(GetSpellName(key)), tostring(msg)))
+        .. "l'animation soutenue de ce combo pourrait ne jamais se declencher.", tostring((GetSpellInfo3D(key))), tostring(msg)))
     end
   end
 
@@ -12704,8 +12744,8 @@ function Build.CDM(container, dbKey)
   local SL_W2 = math.floor((W - 8) / 2)
   local SL_W3 = math.floor((W - 16) / 3)
 
-  -- Page "Apparence des CDs" : meme structure que les Barres de cast. Bloc epingle (titre, selecteur de la barre +
-  -- son interrupteur, apercu dont chaque element ouvre sa section au clic droit), puis les sections de la barre choisie.
+  -- Page "Apparence des CDs" : meme structure que les Barres de cast. Bloc epingle (titre, selecteur de la barre,
+  -- apercu dont chaque element ouvre sa section au clic droit), puis les sections de la barre choisie.
   local CDM_TITLE_H, CDM_TOP_H, CDM_PREVIEW_H = 30, 26, 110
   local cdmPin = CreateFrame("Frame", nil, container)
   local cdmTitle = SW.CreateSectionHeader(cdmPin, L["SETTINGS_CAT_CDM_APPEARANCE"], W)
@@ -12720,20 +12760,12 @@ function Build.CDM(container, dbKey)
       { value = "cdmEssential", text = L["SETTINGS_CAT_CDM_ESSENTIAL"] },
       { value = "cdmUtility",   text = L["SETTINGS_CAT_CDM_UTILITY"] },
     }, 420)
-    dd:SetPoint("CENTER", top, "CENTER", -32, 0)
+    dd:SetPoint("CENTER", top, "CENTER", 0, 0)
     dd:SetValue(dbKey)
     dd.onChanged = function(v)
       if v == dbKey then return end
       ns._cdmSelected = v
       if _invalidateCategory then _invalidateCategory("cdmAppearance") end
-    end
-    local tg = SW.CreateToggle(top, 54)
-    tg:SetPoint("LEFT", dd, "RIGHT", 12, 0)
-    tg:SetValue(DBGet(dbKey, "enabled") and true or false)
-    tg.onChanged = function(v)
-      DBSet(dbKey, "enabled", v and true or false)
-      LiveApply(dbKey)
-      if _invalidateCategory then _invalidateCategory("modulesOverview") end
     end
   end
   local cdmBox = CreateFrame("Frame", nil, cdmPin, "BackdropTemplate")
@@ -12939,6 +12971,7 @@ function Build.CDM(container, dbKey)
     bgClick:SetAllPoints()
     bgClick:SetFrameLevel(cdmBox:GetFrameLevel() + 1)
     bgClick:RegisterForClicks("RightButtonUp")
+    ns.AttachCursor(bgClick, "preview")   -- curseur : clic droit = reglages
     bgClick:SetScript("OnClick", function()
       PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
       CdmOpenSec(L["SETTINGS_SEC_CDM_LAYOUT"])
@@ -13064,6 +13097,7 @@ function Build.CDM(container, dbKey)
       local z = CreateFrame("Button", nil, zl)
       z:SetFrameLevel(zl:GetFrameLevel() + level)
       z:RegisterForClicks("RightButtonUp")
+      ns.AttachCursor(z, "preview")   -- curseur : clic droit = reglages
       z:SetPoint("TOPLEFT", target, "TOPLEFT", -pad, pad)
       z:SetPoint("BOTTOMRIGHT", target, "BOTTOMRIGHT", pad, -pad)
       local hl = z:CreateTexture(nil, "OVERLAY")
@@ -15671,10 +15705,31 @@ local function BuildSidebar()
   searchBox:SetScript("OnEscapePressed", function(self)
     self:SetText(""); self:ClearFocus()
   end)
+  -- Croix d'effacement, visible des qu'il y a du texte (dans la marge droite des SetTextInsets)
+  local clearBtn = CreateFrame("Button", nil, searchBox)
+  clearBtn:SetSize(18, 18)
+  clearBtn:SetPoint("RIGHT", searchBox, "RIGHT", -3, 0)
+  clearBtn.fs = clearBtn:CreateFontString(nil, "OVERLAY")
+  clearBtn.fs:SetFont(ns.Media.fontGui, 11, "OUTLINE")
+  clearBtn.fs:SetPoint("CENTER")
+  clearBtn.fs:SetText("X")
+  clearBtn.fs:SetTextColor(Theme.textDim[1], Theme.textDim[2], Theme.textDim[3], 1)
+  clearBtn:SetScript("OnEnter", function(self) self.fs:SetTextColor(_gold[1], _gold[2], _gold[3], 1) end)
+  clearBtn:SetScript("OnLeave", function(self)
+    self.fs:SetTextColor(Theme.textDim[1], Theme.textDim[2], Theme.textDim[3], 1)
+  end)
+  clearBtn:SetScript("OnClick", function()
+    searchBox:SetText("")
+    searchBox:ClearFocus()
+    PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
+  end)
+  clearBtn:Hide()
+
   searchBox:SetScript("OnTextChanged", function(self)
     local txt = self:GetText() or ""
     _sbSearchFilter = txt:lower():gsub("^%s+", ""):gsub("%s+$", "")
     if txt == "" then placeholder:Show() else placeholder:Hide() end
+    clearBtn:SetShown(txt ~= "")
     RefreshSidebar()
   end)
   -- Suggestions pendant la frappe + saut direct vers l'option (UI/SettingsSearch.lua)

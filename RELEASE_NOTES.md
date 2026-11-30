@@ -1,5 +1,55 @@
 # AishCore
 
+## [v4.8.9](https://github.com/Aishuu87/AishCore/tree/v4.8.9) (2026-11-30)
+
+### General
+- Custom cursors now show when a right-click performs an action, such as showing the recipes linked to crafting items, hiding buff alerts or setting up AishCore modules.
+- The "Right-click: hide" and "Right-click: Settings" mentions have been removed.
+- A cross now clears the text of the search bar.
+
+### Action Bars
+- FIX: The green glows of equipped items didn't have the right size.
+
+### Chat
+- FIX: The last chat lines could sometimes be shown cut off.
+- FIX: Experience gains could be shown twice.
+- New option to hide the "Changed Channel [3]" notifications.
+- New option "Player level after the name" to show the player's level. It only shows when known (seen in a group, in the guild or in the friends list).
+- New option "Guild note after the name" to show the guild note in parentheses when it is known.
+- New background variant: "Diffuse shadow behind lines".
+- The chat preview now reflects the channel color changes.
+
+### Central Circle
+- ♾️Shaman: Maelstrom Weapon stacks can now be tracked like regular combo points. The orbs are now animated, and a new color option is available at 5 stacks.
+- ♾️Shaman: The Maelstrom charge orbs only show if the shaman has the matching talent.
+- Hovering the central circle while it is hidden no longer shows the tooltips of charges and secondary resources.
+
+### Taxi Mode
+- FIX: Tooltips now stay visible during the flight, especially the Group Finder ones that give more details on the queues.
+
+### Dynamic Bars
+- FIX: The "Injured or in combat" visibility could sometimes leave the bar shown without meeting these conditions.
+
+### 3D Animations
+- ♾️Auras and spells with no match in Blizzard's CDM have been removed.
+- Each line now shows its rank in grey after the name, for example "Tremor Totem (Rank 3)".
+
+### QoL
+- New "Unlearned Recipes" feature:
+  - A new option in the filters of the profession window shows all the recipes you don't have yet.
+  - Each unlearned recipe shows in grey, followed by the skill level required to learn it, in red if you don't have the required skill yet.
+  - Each recipe shows the zone and the NPC / enemy / vendor / profession trainer to get it from.
+  - Hovering the NPC shows more tooltips with the cost of the recipe and the required reputation.
+  - Hovering the enemy shows the drop chance and the other enemies that can also drop the recipe.
+  - Hovering a profession trainer shows the required rank and all the other trainers able to teach the recipe, with their location.
+  - An instance icon comes before each dungeon or raid name.
+  - A sword icon comes before each enemy to kill to get the recipe.
+  - The mouse cursor changes when a click can place a map marker on the location of the source.
+
+### Fixes
+- Removed the ON/OFF button of Cooldowns Appearance, which had no use.
+- 🌀Priest: Void Torrent is removed from the addon database on Retail (the spell no longer exists).
+
 ## [v4.8.8](https://github.com/Aishuu87/AishCore/tree/v4.8.8) (2026-11-29)
 
 ### Central Circle

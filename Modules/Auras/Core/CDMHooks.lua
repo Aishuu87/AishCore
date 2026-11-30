@@ -551,6 +551,7 @@ local _wgNamesScratch = {}
 -- du Vide 1256301/1256302, meme case CDM selon le seuil de stacks) ; on stocke la liste complete sur
 -- l'entree pour que Whitelist.lua inclue toutes les variantes des qu'une seule est cochee.
 local function AutoDiscoverSpell(spellID, name, unit, frame, linkedSpellIDs)
+    if _addon.REMOVED_SPELLS and _addon.REMOVED_SPELLS[spellID] then return end   -- sort retire du jeu (Core.lua)
     local spells = ns.GetSpecSpells()
     if not spells then
         return
@@ -1405,6 +1406,35 @@ local function FindCooldownIDForSpell(spellID)
         end
     end
     return nil
+end
+
+-- Ensemble des spellID d'auras connus du CDM pour la spec active (tous les linkedSpellIDs compris).
+-- nil si l'API CDM est absente ou ne renvoie rien (aucun filtrage possible).
+function ns.GetCDMAuraSpellSet()
+    if not (C_CooldownViewer and C_CooldownViewer.GetCooldownViewerCategorySet
+            and C_CooldownViewer.GetCooldownViewerCooldownInfo) then
+        return nil
+    end
+    local set, any = {}, false
+    for _, cat in ipairs(CDM_PIN_CATEGORIES) do
+        local ok, ids = pcall(C_CooldownViewer.GetCooldownViewerCategorySet, cat, true)
+        if ok and type(ids) == "table" then
+            for _, cooldownID in ipairs(ids) do
+                local okInfo, info = pcall(C_CooldownViewer.GetCooldownViewerCooldownInfo, cooldownID)
+                if okInfo and info and AURA_CATEGORY_SET[info.category] then
+                    for _, k in ipairs({ "overrideTooltipSpellID", "linkedSpellID", "overrideSpellID", "spellID" }) do
+                        if type(info[k]) == "number" then set[info[k]] = true; any = true end
+                    end
+                    if type(info.linkedSpellIDs) == "table" then
+                        for _, l in ipairs(info.linkedSpellIDs) do
+                            if type(l) == "number" then set[l] = true; any = true end
+                        end
+                    end
+                end
+            end
+        end
+    end
+    return any and set or nil
 end
 
 -- Coeur de la mutation, sans RefreshLayout/SaveCurrentLayout (couteux, applique une seule fois a la fin

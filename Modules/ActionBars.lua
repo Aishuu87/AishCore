@@ -354,17 +354,49 @@ end
 
 -- Calques et effets de Blizzard recales sur l'icone (sinon a la taille d'un bouton Blizzard, ancres au coin)
 local FX_BASE = 45
+-- Objet equipe : la bordure verte de Blizzard (dessin de taille fixe, prevu pour ses boutons) est masquee et
+-- remplacee par la meme lueur diffuse (UI-ActionButton-Border, additive) dans un cadre a nous, par-dessus l'icone
+-- comme les glows (au-dessus de la recharge, sous les textes) et calee sur sa vraie taille. Il suit l'affichage de la bordure de Blizzard (Show / Hide / SetShown),
+-- qui reste le seul signal "equipe".
+local function EquipRing(b, s)
+  local bd = s.p.border
+  if s.eq or not (bd and bd.Show) then return s.eq end
+  local eq = CreateFrame("Frame", nil, b)
+  eq:SetFrameLevel(s.glow:GetFrameLevel())
+  eq.tex = eq:CreateTexture(nil, "OVERLAY")
+  eq.tex:SetTexture("Interface\\Buttons\\UI-ActionButton-Border")
+  eq.tex:SetBlendMode("ADD")
+  eq.tex:SetVertexColor(0, 1, 0, 0.8)
+  eq:SetShown(bd:IsShown())
+  -- Le jeu repose l'alpha de sa bordure (mises a jour du bouton) : remise a 0 a chaque affichage / changement
+  local busy
+  local function Mute()
+    if busy then return end
+    busy = true
+    bd:SetAlpha(0)
+    busy = false
+  end
+  local function Sync() Mute(); eq:SetShown(bd:IsShown()) end
+  hooksecurefunc(bd, "Show", Sync)
+  hooksecurefunc(bd, "Hide", Sync)
+  hooksecurefunc(bd, "SetShown", Sync)
+  hooksecurefunc(bd, "SetAlpha", Mute)
+  s.eq = eq
+  return eq
+end
+
 local function FitOverlays(b, P, ref, iw, ih)
   local bd = P.border
-  if bd and bd.ClearAllPoints then
-    bd:ClearAllPoints()
-    if ns.IsForever then
-      -- Forever : UI-ActionButton-Border, 62 px (halo compris) pour 36 px de bouton
-      bd:SetPoint("CENTER", ref, "CENTER", 0, 0)
-      bd:SetSize(iw * 62 / 36, ih * 62 / 36)
-    else
-      bd:SetAllPoints(ref)
-    end
+  local s = skins[b]
+  if bd and bd.SetAlpha then bd:SetAlpha(0) end
+  local eq = s and EquipRing(b, s)
+  if eq then
+    -- Texture de 64 px : trait lumineux de x = 14 a 48 (bouton de 35 px), lueur vers l'interieur
+    eq:ClearAllPoints()
+    eq:SetAllPoints(ref)
+    eq.tex:ClearAllPoints()
+    eq.tex:SetPoint("CENTER", ref, "CENTER", 0, 0)
+    eq.tex:SetSize(iw * 64 / 35, ih * 64 / 35)
   end
   for _, t in pairs(P.overlays) do
     if t and t.ClearAllPoints then t:ClearAllPoints(); t:SetAllPoints(ref) end

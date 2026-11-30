@@ -549,6 +549,7 @@ function ns.BuildActionBarsPage(container, W, NewLayout)
   bgClick:SetAllPoints()
   bgClick:SetFrameLevel(preview:GetFrameLevel() + 1)
   bgClick:RegisterForClicks("RightButtonUp")
+  ns.AttachCursor(bgClick, "preview")   -- curseur : clic droit = reglages
   bgClick:SetScript("OnClick", function()
     PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)
     OpenSection(L["ACTIONBARS_SEC_LAYOUT"])
@@ -556,6 +557,7 @@ function ns.BuildActionBarsPage(container, W, NewLayout)
   if pf then
     for _, b in ipairs(pf.buttons) do
       b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+      ns.AttachCursor(b, "preview")   -- curseur : clic droit = reglages
       b:SetScript("OnClick", function(self, button)
         self:SetChecked(false)
         if button == "RightButton" then

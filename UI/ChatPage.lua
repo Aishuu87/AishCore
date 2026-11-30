@@ -174,6 +174,7 @@ function ns.BuildChatPage(container, W, NewLayout)
   ctx:Add(SW.CreateSectionHeader(container, L["CHAT_SEC_BACKGROUND"], W))
   local ddBg = Bind(SW.CreateDropdown(container, L["CHAT_BG_STYLE"], {
     { value = "shadow",   text = L["CHAT_BG_SHADOW"] },
+    { value = "shadowSharp", text = L["CHAT_BG_SHADOW_SHARP"] },
     { value = "solid",    text = L["CHAT_BG_SOLID"] },
     { value = "blizzard", text = L["CHAT_BG_BLIZZARD"] },
     { value = "none",     text = L["CHAT_BG_NONE"] },
@@ -184,6 +185,8 @@ function ns.BuildChatPage(container, W, NewLayout)
   local slEdge = Slider(L["CHAT_BG_EDGE"], "bgEdge", 0, 64, 1, W3)
   local slBorder = Slider(L["EXTRABARS_BG_BORDER_SIZE"], "bgBorderSize", 0, 4, 1, W3)
   ctx:AddRow(8, slPad, slEdge, slBorder)
+  local slFeather = Slider(L["CHAT_BG_FEATHER"], "bgFeather", 0, 48, 1, W3)
+  ctx:AddRow(8, slFeather)
   local colBorder = Bind(SW.CreateColorButton(container, L["EXTRABARS_BG_BORDER_COLOR"], W2), "bgBorderColor", "color")
   local cbBgHover = Check(L["CHAT_BG_HOVER"], "bgHover", L["CHAT_BG_HOVER_TT"])
   ctx:AddRow(8, colBorder, cbBgHover)
@@ -193,7 +196,8 @@ function ns.BuildChatPage(container, W, NewLayout)
     local style = v or (ns.GetCfg("chat") or {}).bgStyle or "shadow"
     SW.SetGrayReason(slBorder, "chatBgStyle", style ~= "solid")
     SW.SetGrayReason(colBorder, "chatBgStyle", style ~= "solid")
-    SW.SetGrayReason(slEdge, "chatBgStyle", style ~= "shadow")   -- douceur : ombre par ligne seulement
+    SW.SetGrayReason(slEdge, "chatBgStyle", style ~= "shadow" and style ~= "shadowSharp")   -- ombre par ligne seulement
+    SW.SetGrayReason(slFeather, "chatBgStyle", style ~= "shadow")
   end
   local bgChanged = ddBg.onChanged
   ddBg.onChanged = function(v) bgChanged(v); ApplyBgStyle(v) end
@@ -384,6 +388,9 @@ function ns.BuildChatPage(container, W, NewLayout)
   ctx:AddRow(8, Check(L["CHAT_CLEAN_QUEST"], "cleanQuest", L["CHAT_CLEAN_QUEST_TT"]), Check(L["CHAT_HIDE_AFK"], "hideAFK"))
   ctx:AddRow(8, Check(L["CHAT_SHORT_CHANNELS"], "shortChannels", L["CHAT_SHORT_CHANNELS_TT"]),
     Check(L["CHAT_WEB_LINKS"], "webLinks", L["CHAT_WEB_LINKS_TT"]))
+  ctx:AddRow(8, Check(L["CHAT_HIDE_CHANNEL_CHANGE"], "hideChannelChange", L["CHAT_HIDE_CHANNEL_CHANGE_TT"]))
+  ctx:AddRow(8, Check(L["CHAT_PLAYER_LEVEL"], "playerLevel", L["CHAT_PLAYER_LEVEL_TT"]),
+    Check(L["CHAT_GUILD_NOTE"], "guildNote", L["CHAT_GUILD_NOTE_TT"]))
 
   -- Apercu : message d'origine -> version epuree
   local ex = CreateFrame("Frame", nil, container, "BackdropTemplate")
@@ -506,6 +513,7 @@ function ns.BuildChatPage(container, W, NewLayout)
       b._leId = "chatColor." .. t   -- libelle variable (noms de canaux du serveur) : identifiant fixe
       b.onChanged = function(v)
         if ChangeChatColor then ChangeChatColor(t, v[1], v[2], v[3]) end
+        if pv and pv.Refresh then pv:Refresh() end   -- apercu : lignes affichees recolorees tout de suite
       end
       colorBtns[#colorBtns + 1] = b
       row[#row + 1] = b

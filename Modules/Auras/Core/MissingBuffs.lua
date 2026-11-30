@@ -1416,24 +1416,6 @@ function MissingBuffs.DismissAlert(_, button, down)
     MissingBuffs.RequestCheck()
 end
 
---- Rappel "Clic droit : masquer" sous le texte, quand la meme alerte reste affichee plus de 15 s.
---- Relance a chaque nouvelle alerte (signature differente ou reapparition), coupe des que l'alerte se masque.
-function MissingBuffs._ArmDismissHint()
-    local h = MissingBuffs._hintFS
-    if not h then return end
-    h:Hide()
-    if MissingBuffs._hintTimer then MissingBuffs._hintTimer:Cancel() end
-    MissingBuffs._hintTimer = C_Timer.NewTimer(15, function()
-        MissingBuffs._hintTimer = nil
-        if frame and frame:IsShown() and currentSig then h:Show() end
-    end)
-end
-
-function MissingBuffs._ClearDismissHint()
-    if MissingBuffs._hintTimer then MissingBuffs._hintTimer:Cancel(); MissingBuffs._hintTimer = nil end
-    if MissingBuffs._hintFS then MissingBuffs._hintFS:Hide() end
-end
-
 --- Une icone de proposition : bouton securise (clic = son propre sort), enfant de `frame` qui reste le
 --- repere de position / glisser-deposer et le porteur des animations d'entree/sortie.
 local function EnsureSlot(i)
@@ -1462,12 +1444,17 @@ local function EnsureSlot(i)
     sl.icon:AddMaskTexture(sl.mask)
     sl.border = sl:CreateTexture(nil, "BACKGROUND")
     sl:SetScript("OnEnter", function(self)
+        -- Badge "masquer" pres du pointeur : le clic droit masque l'alerte (cf. DismissAlert)
+        if _addon.ShowCursorBadge then _addon.ShowCursorBadge(self, "hide") end
         if not self._spellId then return end
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
         pcall(GameTooltip.SetSpellByID, GameTooltip, self._spellId)
         GameTooltip:Show()
     end)
-    sl:SetScript("OnLeave", function() GameTooltip:Hide() end)
+    sl:SetScript("OnLeave", function(self)
+        GameTooltip:Hide()
+        if _addon.HideCursorBadge then _addon.HideCursorBadge(self) end
+    end)
     -- Clic droit : type inconnu (aucune action securisee), l'alerte est masquee dans PostClick
     sl:SetAttribute("type2", "aishdismiss")
     sl:SetScript("PostClick", function(s, button, down)
@@ -1644,9 +1631,6 @@ function MissingBuffs.RefreshAppearance()
 
     ns.ApplyTextOutlineStyle(textFS, slugFS, cfg.textFont or ns.Media.font, cfg.textSize or 12, cfg.textOutlineStyle)
     textFS:SetTextColor(unpack(cfg.textColor or { 1, 0.9, 0.3 }))
-    if MissingBuffs._hintFS then
-        ns.ApplyFont(MissingBuffs._hintFS, _addon.FONT_FALLBACK, math.max(8, math.floor((cfg.textSize or 12) * 0.75)), "OUTLINE")
-    end
     -- Texte deja affiche : le client ne redessine pas les glyphes a la nouvelle police / taille tant que le texte ne
     -- change pas (seul un /reload le montrait). Reposer le texte force ce rendu (l'anneau SLUG suit, cf. CreateSlugRing).
     local cur = textFS:GetText()
@@ -1737,17 +1721,6 @@ local function EnsureFrame()
     -- Ombre "SLUG" (helper partage, cf. Core.lua) : anneau de regions du
     -- MEME conteneur -- cascade donc avec lui a chaque animation.
     slugFS = ns.CreateSlugRing(textContainer, textFS)
-
-    local hintHolder = CreateFrame("Frame", nil, frame)
-    hintHolder:SetAllPoints(frame)
-    hintHolder:SetFrameLevel(frame:GetFrameLevel() + 10)
-    local hint = hintHolder:CreateFontString(nil, "OVERLAY")
-    ns.ApplyFont(hint, _addon.FONT_FALLBACK, 9, "OUTLINE")   -- police avant SetText (taille reelle : RefreshAppearance)
-    hint:SetPoint("TOP", textFS, "BOTTOM", 0, -2)
-    hint:SetTextColor(0.8, 0.8, 0.8)
-    hint:SetText(_addon.L["MISSINGBUFFS_DISMISS_HINT"])
-    hint:Hide()
-    MissingBuffs._hintFS = hint
 
     BuildTextAnimGroups()
     vanishAnimGroup = BuildVanishAnimGroup()
@@ -1891,7 +1864,6 @@ end
 
 function MissingBuffs.HideAlert()
     if not frame then return end
-    MissingBuffs._ClearDismissHint()
     currentAlertSpell = nil
     wipe(currentAlertKeys)
     currentSig = nil
@@ -2032,7 +2004,6 @@ function MissingBuffs.ShowAlertChoices(choices, text)
     currentAlertSpell = choices[1].key
     -- Les combos sont ancres sur l'icone de LEUR sort : si la rangee change (nombre ou ordre), on
     -- les relance pour qu'ils suivent leur icone.
-    if sig ~= currentSig or wasHidden then MissingBuffs._ArmDismissHint() end
     if sig ~= currentSig then
         currentSig = sig
         local SE = _addon.Modules and _addon.Modules.SpellEffects
@@ -4303,6 +4274,26 @@ if _addon.IsForever then
                 print(P .. "rappel poison : " .. ids(pc) .. " (" .. tostring(pk) .. ")")
             end
             print(P .. "rappel pierre : " .. ids(WeaponStoneChoices()))
+            -- Elixirs des sacs : pourquoi chacun est propose ou ecarte (cf. ElixirChoices)
+            do
+                local ec = ElixirChoices()
+                print(P .. "rappel elixir : " .. ids(ec) .. " | anyActive=" .. tostring(ec and ec.anyActive)
+                    .. " flacon=" .. ids(FlaskChoices()) .. " instance=" .. tostring(select(2, IsInInstance())))
+                local bs, bn, n = MissingBuffs.PlayerBuffs()
+                for _, id in ipairs((BagConsumables(ELIXIR_SUB))) do
+                    local okS, sname, sid = pcall(C_Item.GetItemSpell, id)
+                    local active = false
+                    for i = 1, n do
+                        if (not IsSecret(bs[i]) and sid and bs[i] == sid) or (not IsSecret(bn[i]) and sname and bn[i] == sname) then active = true end
+                    end
+                    print(P .. string.format("  elixir %s (%s / sort %s) actif=%s situationnel=%s aquatique=%s bloque=%s refus=%s",
+                        tostring(id), tostring(sname), tostring(sid), tostring(active),
+                        tostring(sid and MissingBuffs.SITUATIONAL_ELIXIRS[sid] or false),
+                        tostring(sid and MissingBuffs.WATER_BREATHING[sid] or false),
+                        tostring(okS and MissingBuffs.ConsumableBlocked(sid)),
+                        tostring(okS and MissingBuffs.BounceBlocked("player", { spellId = sid }))))
+                end
+            end
             local cfg = Cfg()
             local dis = {}
             for k in pairs(MissingBuffs._dismissedSigs) do dis[#dis + 1] = tostring(k) end

@@ -211,7 +211,10 @@ local function DisplayData()
   local function Add(cid, cat)
     if dd.cooldownInfoByID[cid] then return end
     local okI, info = pcall(C_CooldownViewer.GetCooldownViewerCooldownInfo, cid)
-    if okI and info then
+    -- Sort retire du jeu, encore dans les donnees du CDM (cf. ns.REMOVED_SPELLS, Core.lua) : jamais liste
+    local gone = okI and info and ns.REMOVED_SPELLS and (ns.REMOVED_SPELLS[info.spellID or 0]
+      or ns.REMOVED_SPELLS[info.overrideSpellID or 0])
+    if okI and info and not gone then
       dd.orderedCooldownIDs[#dd.orderedCooldownIDs + 1] = cid
       dd.cooldownInfoByID[cid] = {
         category = cat, spellID = info.spellID,

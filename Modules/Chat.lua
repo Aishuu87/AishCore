@@ -653,6 +653,74 @@ local function SetGrad(t, cA, cB, r, g, b, a1, a2)
   if t.SetGradientAlpha then t:SetGradientAlpha("HORIZONTAL", r, g, b, a1, r, g, b, a2) end
 end
 
+-- Fondu vertical de l'ombre par ligne : bandes sous la ligne du bas et au-dessus de la plus haute (3 morceaux
+-- calques sur ceux de la ligne). Texture : alpha = x lineaire (comme les bouts de la ligne) * fondu doux en y.
+do
+local CAP_TEX = "Interface\\AddOns\\AishCore\\Media\\UI\\ChatShadowCap.tga"
+local CAP_KEYS = { "l", "m", "r" }
+local function NewCap(parent)
+  local cap = {}
+  for _, k in ipairs(CAP_KEYS) do
+    local t = parent:CreateTexture(nil, "BACKGROUND")
+    t:SetTexture(CAP_TEX)
+    t:Hide()
+    cap[k] = t
+  end
+  return cap
+end
+-- below : sous la ligne (sinon au-dessus, texture retournee) ; a = alpha de l'ombre de la ligne (0 : cachee)
+local function SetCap(cap, row, below, h, col, a)
+  if not (row and h > 0 and a > 0.005) then
+    if cap.on then for _, k in ipairs(CAP_KEYS) do cap[k]:Hide() end end
+    cap.on, cap.row = false, nil
+    return
+  end
+  if cap.row ~= row or cap.h ~= h or cap.below ~= below then
+    cap.row, cap.h, cap.below = row, h, below
+    local y1, y2 = below and 0 or 1, below and 1 or 0
+    cap.l:SetTexCoord(0, 1, y1, y2)
+    cap.m:SetTexCoord(0.99, 1, y1, y2)
+    cap.r:SetTexCoord(1, 0, y1, y2)
+    for _, k in ipairs(CAP_KEYS) do
+      local t, src = cap[k], row[k]
+      t:ClearAllPoints()
+      if below then
+        t:SetPoint("TOPLEFT", src, "BOTTOMLEFT"); t:SetPoint("TOPRIGHT", src, "BOTTOMRIGHT")
+      else
+        t:SetPoint("BOTTOMLEFT", src, "TOPLEFT"); t:SetPoint("BOTTOMRIGHT", src, "TOPRIGHT")
+      end
+      t:SetHeight(h)
+    end
+    cap.a = nil
+  end
+  if cap.a ~= a then
+    cap.a = a
+    for _, k in ipairs(CAP_KEYS) do cap[k]:SetVertexColor(col[1], col[2], col[3], a) end
+  end
+  if not cap.on then
+    cap.on = true
+    for _, k in ipairs(CAP_KEYS) do cap[k]:Show() end
+  end
+end
+Chat._NewCap, Chat._SetCap = NewCap, SetCap
+-- Bandes de chaque ligne : opacite = ecart avec la ligne voisine (au-dessus / en dessous), donc continu pendant le
+-- fondu ligne par ligne (une ligne pleine sous des lignes qui s'effacent se fond vers elles). rows[1] = bas ;
+-- row.capA = alpha de l'ombre de la ligne (0 : aucune). parent : cadre des bandes.
+function Chat._RowCaps(parent, rows, n, h, col)
+  for k = 1, #rows do
+    local row = rows[k]
+    local a = (k <= n and row.capA) or 0
+    if a > 0.005 and h > 0 and not row.capUp then row.capUp, row.capDn = NewCap(parent), NewCap(parent) end
+    if row.capUp then
+      local up = (k < n and rows[k + 1].capA) or 0
+      local dn = (k > 1 and rows[k - 1].capA) or 0
+      SetCap(row.capUp, row, false, h, col, a - up)
+      SetCap(row.capDn, row, true, h, col, a - dn)
+    end
+  end
+end
+end
+
 local function NewRow(st)
   local f = st.layer
   local r = {}
@@ -773,6 +841,59 @@ local function Shorten(t)
 end
 Chat.Shorten = Shorten
 
+-------------------------------------------------------------------------------------------------------------------
+-- Niveau et note de guilde apres le nom, a l'affichage : "[Nom][55] (Note) : message". Sources : liste de guilde
+-- (niveau + note publique), groupe, amis. Seul le lien de l'auteur d'un message (lien avec lineID) est complete.
+-------------------------------------------------------------------------------------------------------------------
+local PlayerInfo
+do
+local roster = {}   -- ["Nom-Royaume"] = { niveau, note }
+local myRealm
+local function FullName(n)
+  if n:find("-", 1, true) then return n end
+  myRealm = myRealm or (GetNormalizedRealmName and GetNormalizedRealmName())
+  return myRealm and (n .. "-" .. myRealm) or n
+end
+
+function Chat.ScanGuild()
+  wipe(roster)
+  if not (IsInGuild and IsInGuild() and GetNumGuildMembers and GetGuildRosterInfo) then return end
+  for i = 1, (GetNumGuildMembers() or 0) do
+    local name, _, _, level, _, _, note = GetGuildRosterInfo(i)
+    if type(name) == "string" and not Secret(name) and not Secret(note) then
+      roster[FullName(name)] = { level, note }
+    end
+  end
+end
+
+local function OtherLevel(name)
+  local ok, lvl = pcall(UnitLevel, name)   -- membre du groupe
+  if ok and not Secret(lvl) and type(lvl) == "number" and lvl > 0 then return lvl end
+  local f = C_FriendList and C_FriendList.GetFriendInfo
+  local info = f and select(2, pcall(f, name))
+  if type(info) == "table" and info.connected and not Secret(info.level) and type(info.level) == "number"
+    and info.level > 0 then return info.level end
+end
+
+function PlayerInfo(t, c)
+  if not t:find("|Hplayer:", 1, true) then return t end
+  local wantLvl, wantNote = c.playerLevel ~= false, c.guildNote ~= false
+  return (t:gsub("(|Hplayer:([^:|]+):%d+([^|]*)|h.-|h)", function(link, name, rest)
+    -- Emotes ("Nom vous envoie un baiser.") : pas de niveau ni de note, la phrase reste lisible
+    if rest:find(":EMOTE", 1, true) or rest:find(":TEXT_EMOTE", 1, true) then return link end
+    local r = roster[FullName(name)]
+    local add = ""
+    if wantLvl then
+      local lvl = (r and r[1]) or OtherLevel(name)
+      if type(lvl) == "number" and lvl > 0 then add = "[" .. lvl .. "]" end
+    end
+    local note = wantNote and r and r[2]
+    if type(note) == "string" and note:find("%S") then add = add .. " (" .. note:gsub("|", "||") .. ")" end
+    if add ~= "" then return link .. add end
+  end, 1))
+end
+end
+
 local HoldAlphas   -- cf. plus bas (hook de RefreshDisplay)
 
 -- Alpha voulu d'une ligne : fondu natif recalcule (entry.timestamp, base GetTime), releve par le survol
@@ -810,8 +931,10 @@ Chat._ShowOurHidden = ShowOurHidden
 -- RefreshDisplay : Blizzard y repose le texte d'origine, qui s'affichait une image (flicker, molette en bas du tchat).
 local function RewriteLine(c, row, line, t, iconDy)
   if Secret(t) or type(t) ~= "string" or t == "" or t == row.shortOut then return end
-  if not (c.shortChannels ~= false or iconDy ~= 0 or c.webLinks ~= false) then return end
+  local info = c.playerLevel ~= false or c.guildNote ~= false
+  if not (c.shortChannels ~= false or iconDy ~= 0 or c.webLinks ~= false or info) then return end
   local out = t
+  if info then out = PlayerInfo(out, c) end
   if c.shortChannels ~= false then out = Shorten(out) end
   if c.webLinks ~= false then out = Linkify(out) end
   if iconDy ~= 0 and out:find("|[TA]") then out = FixIcons(out, iconDy) end
@@ -824,7 +947,7 @@ local DEFAULT_ROW_COL = { 0, 0, 0, 0.55 }
 local function UpdateLines(cf, st, c, bgAlpha)
   local lines = cf.visibleLines
   if type(lines) ~= "table" or not st.layer then return 1 end
-  local perLine = c.bgStyle == "shadow"
+  local perLine = c.bgStyle == "shadow" or c.bgStyle == "shadowSharp"
   local iconDy = -math.floor((c.spacing or 2) + 0.5)
   local tsOn = c.timestamps == true
   local fmt = c.timestampFormat or "%H:%M"
@@ -911,6 +1034,7 @@ local function UpdateLines(cf, st, c, bgAlpha)
     if a > maxA then maxA = a end
     -- ombre
     local ba = perLine and a * bgAlpha or 0
+    row.capA = ba > 0.005 and col[4] * ba or 0
     if ba > 0.005 then
       row.m:SetAlpha(ba)
       if not row.gA or math.abs(row.gA - ba) > 0.004 then
@@ -939,6 +1063,9 @@ local function UpdateLines(cf, st, c, bgAlpha)
     end
     if shown ~= row.ts:IsShown() then row.ts:SetShown(shown) end
   end
+  -- fondu vertical : sous la ligne du bas, au-dessus de la plus haute
+  -- ombre nette ("shadowSharp") : pas de fondu vertical
+  Chat._RowCaps(st.layer, st.rows, #st.rows, (c.bgStyle == "shadow") and math.max(0, c.bgFeather or 16) or 0, col)
   return maxA
 end
 
@@ -1044,8 +1171,15 @@ function Anim.Step(cf, st, elapsed)
   local lines = cf.visibleLines
   local l1 = lines and lines[1]
   local push, slide = st.push, st.slide
-  if push and l1 ~= push.line then st.push, push = nil, nil end
-  if slide and l1 ~= slide.line then st.slide, slide = nil, nil end
+  -- Abandon : ancres d'origine reposees d'abord, sinon la ligne restait decalee (coupee a gauche)
+  local dropP, dropS = push and l1 ~= push.line, slide and l1 ~= slide.line
+  if dropP or dropS then
+    if dropP then push.cur = 0 end
+    if dropS then slide.cur = 0 end
+    Anim.Apply(st)
+    if dropP then st.push, push = nil, nil end
+    if dropS then st.slide, slide = nil, nil end
+  end
   if not (push or slide) then return end
   for _, a in ipairs({ push, slide }) do
     a.t = a.t + elapsed
@@ -2593,7 +2727,25 @@ local function XPLine(xp, rest)
   bonus = bonus and Num(bonus)
   return XP .. "+" .. Big(xp) .. " " .. (L["CHAT_XP"]) .. "|r" .. ((bonus and bonus > 0) and (" " .. GREY .. "(+" .. Big(bonus) .. ")|r") or "")
 end
-local function CleanXP(msg)
+-- Quete rendue, zone decouverte : le jeu envoie l'XP en message systeme ET en gain d'XP ; une fenetre qui affiche
+-- les deux montrait deux fois "+X XP". Le second (meme montant, autre source, < 2 s) est masque. Le filtre est
+-- appele une fois par fenetre : memoire par fenetre.
+local XPDup
+do
+local lastXP = setmetatable({}, { __mode = "k" })
+function XPDup(frame, src, xp)
+  if not frame then return false end
+  local now, p = GetTime(), lastXP[frame]
+  if p and p.xp == xp and p.src ~= src and now - p.t < 2 then
+    lastXP[frame] = nil
+    return true
+  end
+  lastXP[frame] = { xp = xp, src = src, t = now }
+  return false
+end
+end
+
+local function CleanXP(msg, frame)
   local a = Match(XP_NAMED, msg)
   local xp
   if a then xp = Num(a[2]) else
@@ -2601,6 +2753,7 @@ local function CleanXP(msg)
     xp = a and Num(a[1])
   end
   if not xp then return end
+  if XPDup(frame, "xp", xp) then return nil, true end
   local rest = msg:match("%((.-)%)")
   return XPLine(xp, rest)
 end
@@ -2657,7 +2810,7 @@ local ICON_QUEST = "|TInterface\\GossipFrame\\AvailableQuestIcon:0|t "
 local ICON_DONE = "|TInterface\\RaidFrame\\ReadyCheck-Ready:0|t "
 local ICON_MAP = "|TInterface\\Icons\\INV_Misc_Map_01:0:0:0:0:64:64:5:59:5:59|t "
 
-local function CleanSystem(msg)
+local function CleanSystem(msg, frame)
   local c = Cfg()
   local a, tag
   if c.cleanFriends ~= false then
@@ -2675,7 +2828,7 @@ local function CleanSystem(msg)
     a, tag = Match(EXPLORED, msg)
     if a then
       local line = ICON_MAP .. GOLD .. a[1] .. "|r"
-      if tag == "ERR_ZONE_EXPLORED_XP" and Num(a[2]) then line = line .. " " .. XP .. "+" .. Big(Num(a[2])) .. " " .. L["CHAT_XP"] .. "|r" end
+      if tag == "ERR_ZONE_EXPLORED_XP" and Num(a[2]) and not XPDup(frame, "sys", Num(a[2])) then line = line .. " " .. XP .. "+" .. Big(Num(a[2])) .. " " .. L["CHAT_XP"] .. "|r" end
       return line
     end
   end
@@ -2692,16 +2845,19 @@ local function CleanSystem(msg)
   end
   if c.cleanXP ~= false then
     a = Match(XP_PLAIN, msg)
-    if a and Num(a[1]) then return XPLine(Num(a[1])) end
+    if a and Num(a[1]) then
+      if XPDup(frame, "sys", Num(a[1])) then return nil, true end
+      return XPLine(Num(a[1]))
+    end
   end
 end
 
 -- Filtre generique : rewrite(msg) -> nouveau texte, ou nil, true pour masquer
 local function MakeFilter(flag, rewrite)
-  return function(_, _, msg, ...)
+  return function(frame, _, msg, ...)
     if not On() or (flag and Cfg()[flag] == false) then return false end
     if type(msg) ~= "string" or Secret(msg) then return false end
-    local ok, out, hide = pcall(rewrite, msg)
+    local ok, out, hide = pcall(rewrite, msg, frame)
     if not ok then return false end
     if hide then return true end
     if out then return false, out, ... end
@@ -2718,6 +2874,7 @@ local function ChannelNoticeFilter(_, _, notice, _, _, _, _, _, zoneChannelID, .
   local c = Cfg()
   local zoneCh = type(zoneChannelID) == "number" and zoneChannelID ~= 0
   if c.hideChannelLeave ~= false and (notice == "SUSPENDED" or (notice == "YOU_LEFT" and zoneCh)) then return true end
+  if c.hideChannelChange ~= false and notice == "YOU_CHANGED" then return true end
   if c.cleanZone ~= false and zoneCh and (notice == "YOU_CHANGED" or notice == "YOU_JOINED" or notice == "YOU_LEFT") then
     return true
   end
@@ -2952,13 +3109,20 @@ ev:RegisterEvent("UPDATE_FLOATING_CHAT_WINDOWS")
 ev:RegisterEvent("PLAYER_REGEN_ENABLED")
 ev:RegisterEvent("PLAYER_LOGIN")
 ev:RegisterEvent("PLAYER_LOGOUT")
+ev:RegisterEvent("GUILD_ROSTER_UPDATE")
+ev:RegisterEvent("PLAYER_GUILD_UPDATE")
 local zoneGen = 0
 ev:SetScript("OnEvent", function(_, event, a1, a2)
   if event == "PLAYER_REGEN_ENABLED" then
     if On() then CheckVBar(Cfg()) end
     return
   end
-  if event == "PLAYER_LOGIN" then Chat.RestoreHistory(); return end
+  if event == "GUILD_ROSTER_UPDATE" or event == "PLAYER_GUILD_UPDATE" then Chat.ScanGuild(); return end
+  if event == "PLAYER_LOGIN" then
+    Chat.RestoreHistory()
+    if C_GuildInfo and C_GuildInfo.GuildRoster then C_GuildInfo.GuildRoster() end   -- liste de guilde demandee
+    return
+  end
   if event == "PLAYER_LOGOUT" then Chat.SaveHistory(); return end
   if event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" then
     local zone = GetRealZoneText and GetRealZoneText()
@@ -3033,17 +3197,17 @@ do
     local ch = ChatTypeInfo and ChatTypeInfo.CHANNEL2
     out[1] = { text = "|Hchannel:channel:2|h[2. " .. (_G.TRADE or "Trade") .. " - " .. L["CHAT_EXAMPLE_ZONE_B"] .. "]|h "
       .. Fmt("CHAT_CHANNEL_GET", "%s: ", "[Korgrim]") .. L["CHAT_PREVIEW_MSG2"],
-      r = ch and ch.r or 1, g = ch and ch.g or 0.75, b = ch and ch.b or 0.75 }
+      r = ch and ch.r or 1, g = ch and ch.g or 0.75, b = ch and ch.b or 0.75, ct = "CHANNEL2" }
     local sys = ChatTypeInfo and ChatTypeInfo.SYSTEM
     for i = 1, math.max(#talk, #clean) do
       local t = talk[i]
       if t then
         local info = ChatTypeInfo and ChatTypeInfo[t[3]]
         out[#out + 1] = { text = Fmt(t[1], t[2], "[" .. t[4] .. "]") .. L["CHAT_PREVIEW_MSG" .. t[5]],
-          r = info and info.r or 1, g = info and info.g or 1, b = info and info.b or 1 }
+          r = info and info.r or 1, g = info and info.g or 1, b = info and info.b or 1, ct = t[3] }
       end
       local e = clean[i]
-      if e then out[#out + 1] = { text = e[2], r = sys and sys.r or 1, g = sys and sys.g or 1, b = sys and sys.b or 0 } end
+      if e then out[#out + 1] = { text = e[2], r = sys and sys.r or 1, g = sys and sys.g or 1, b = sys and sys.b or 0, ct = "SYSTEM" } end
     end
     return out
   end
@@ -3085,7 +3249,13 @@ do
     row.ts:SetTextColor(TsColor(c))
     row.fs:SetWidth(g.textW)
     row.fs:SetText(c.shortChannels ~= false and Shorten(row.msg.text) or row.msg.text)
-    row.fs:SetTextColor(row.msg.r, row.msg.g, row.msg.b)
+    -- Couleur du canal relue a chaque rendu : un changement de couleur s'applique aussi aux lignes deja affichees
+    local info = row.msg.ct and ChatTypeInfo and ChatTypeInfo[row.msg.ct]
+    if info and info.r then
+      row.fs:SetTextColor(info.r, info.g, info.b)
+    else
+      row.fs:SetTextColor(row.msg.r, row.msg.g, row.msg.b)
+    end
     row.ts:SetText(date(c.timestampFormat or "%H:%M", row.when))
     local h = row.fs:GetStringHeight() or size
     if Secret(h) then h = size end
@@ -3312,7 +3482,7 @@ do
     local tsA = c.timestamps and Ramp("tsAr", tsShow) or 0
     local tabA = Ramp("tabAr", tabsShow)
     local style = c.bgStyle or "shadow"
-    local perLine = style == "shadow"
+    local perLine = style == "shadow" or style == "shadowSharp"
     -- poussee
     P.pushT = (P.pushT or 0) + dt
     local push = (P.pushH or 0) * (1 - OutCubic(P.pushT / dur))
@@ -3324,6 +3494,7 @@ do
       if y + (row.h or 0) - push > top then   -- ligne qui deborderait sous les onglets
         row:Hide()
         P.pool[#P.pool + 1] = table.remove(P.rows, i)
+        if row.capUp then Chat._SetCap(row.capUp); Chat._SetCap(row.capDn) end   -- bandes sur P : cachees a part
       else
         row.age = row.age + dt
         local pin = (c.animIn ~= false) and OutCubic(row.age / dur) or 1
@@ -3333,6 +3504,7 @@ do
           a = a * (reveal and math.max(native, hE) or native)
         end
         if a > maxA then maxA = a end
+        row.capA = perLine and g.col[4] * bgA * a or 0
         row:SetAlpha(a)
         row:ClearAllPoints()
         row:SetPoint("BOTTOMLEFT", P, "BOTTOMLEFT", (g.offL or 0) + g.textL, y - push)
@@ -3352,6 +3524,8 @@ do
         i = i + 1
       end
     end
+    -- fondu vertical de l'ombre (comme en jeu)
+    Chat._RowCaps(P, P.rows, #P.rows, (style == "shadow") and math.max(0, c.bgFeather or 16) or 0, g.col)
     -- panneau : suit le texte en mode test
     local panelA = bgA * (fadeOn and math.max(maxA, hE) or 1)
     P.panel:SetShown(style == "solid" and not P.useSolid)
@@ -3519,6 +3693,9 @@ do
     P:SetScript("OnSizeChanged", function() P.geo = nil end)
     P:SetScript("OnShow", function() P.samples = {} end)   -- messages epures refaits (objets en cache entre-temps)
     function P:Refresh() self.geo = nil end
+    -- Couleur d'un canal changee (ChatTypeInfo mis a jour par Blizzard a cet evenement) : lignes recolorees
+    P:RegisterEvent("UPDATE_CHAT_COLOR")
+    P:SetScript("OnEvent", function(self) self.geo = nil end)
     function P:SetTest(on)
       self.test = on and true or false
       self.hLin, self.lastOver = on and 0 or 1, nil

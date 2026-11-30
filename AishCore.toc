@@ -2,7 +2,7 @@
 ## Title: AishCore
 ## Notes: Custom UI overlay - resource & health circles, spell effects, auras & procs
 ## Author: Aishuu
-## Version: 4.8.8
+## Version: 4.8.9
 ## IconTexture: Interface\AddOns\AishCore\Media\logo_icon
 ## X-Curse-Project-ID: 1689788
 ## SavedVariables: AishaddonDB AishUIAuraDB
@@ -40,6 +40,7 @@ Data\TownAreas.lua
 Data\TaxiPaths.lua
 Data\SpellHomonyms.lua
 Data\TotemBuffs.lua
+Data\RecipeSources.lua
 
 # Engine
 CircularProgress.lua
@@ -83,6 +84,7 @@ Modules\BigCursor.lua
 Modules\MapReveal.lua
 Modules\MapQuests.lua
 Modules\CraftableReagents.lua
+Modules\RecipeSources.lua
 Modules\ReagentSearch.lua
 Modules\SpellRanks.lua
 Modules\Comfort.lua

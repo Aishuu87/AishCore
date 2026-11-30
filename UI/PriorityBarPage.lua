@@ -359,6 +359,7 @@ function ns.BuildPriorityBarPreview(container)
     if not it then
       it = PBm.NewPreviewSlot(drawer, 0)
       Decorate(it)
+      ns.AttachCursor(it, "preview")   -- curseur : clic droit = menu du slot
       Relevel(it, drawer:GetFrameLevel() + 2)
       it._Apply = ApplyItem
       it:SetScript("OnMouseDown", function(self, btn)
@@ -954,6 +955,7 @@ function ns.BuildPriorityBarPreview(container)
       Decorate(s)
       Relevel(s, L0 + 34)
       s._Apply = ApplyAlpha
+      ns.AttachCursor(s, "preview")   -- curseur : clic = tiroir du slot
       -- Clic = tiroir ; glisser (bouton gauche) = deplacer / supprimer le sort affiche, cf. TopDragTick
       s:SetScript("OnMouseDown", function(self, btn)
         if btn ~= "LeftButton" or InCombatLockdown() or not self._baseID then return end

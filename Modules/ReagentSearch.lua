@@ -7,6 +7,7 @@
 -- touche de modification, objet en main, sort en ciblage, marchand / banque / courrier / echange / HV ouverts.
 -- Retail : C_TradeSkillUI.OpenTradeSkill puis champ de recherche de ProfessionsFrame.
 -- Forever : ouvrir un metier passe par un sort (protege) -> seulement si sa fenetre est deja ouverte.
+-- Survol d'un ingredient eligible : curseur "ordre de travail" (ns.ShowCursorBadge).
 -- Reglage : ns.DB.comfort.reagentSearch.
 local addonName, ns = ...
 
@@ -230,8 +231,57 @@ local function OnUse(bag, slot, target)
   end
 end
 
+-- ── Badge "metier" au survol d'un ingredient ──────────────────────────────────────────────────────────
+-- Post-hook de GameTooltip:SetBagItem (sacs Blizzard et addons de sacs), reevalue a chaque rafraichissement
+-- du tooltip. Le badge (ns.ShowCursorBadge, Core.lua) se masque seul quand la souris quitte le bouton.
+local hoverOwner
+
+-- Le clic droit sur cet emplacement ouvrirait un metier (memes conditions que OnUse, hors souris)
+local function WouldOpen(bag, slot)
+  if not Enabled() or IsModifierKeyDown() or Busy() then return false end
+  if not C_TradeSkillUI or not C_TradeSkillUI.OpenTradeSkill then
+    -- Forever : seulement si la fenetre du bon metier est deja ouverte (cf. ClassicOpen)
+    local f = _G.TradeSkillFrame
+    if not (f and f:IsShown()) then return false end
+  end
+  local itemID = ItemIDAt(bag, slot)
+  if not itemID or ItemUsable(itemID) then return false end
+  local skill, profName = PickProfession(itemID)
+  if not skill then return false end
+  if not (C_TradeSkillUI and C_TradeSkillUI.OpenTradeSkill) and GetTradeSkillLine and GetTradeSkillLine() ~= profName then
+    return false
+  end
+  return true
+end
+
+local function ClearHover()
+  if not hoverOwner then return end
+  ns.HideCursorBadge(hoverOwner)
+  hoverOwner = nil
+end
+
+local function OnSetBagItem(tt, bag, slot)
+  local owner = tt.GetOwner and tt:GetOwner()
+  if owner and bag and slot and WouldOpen(bag, slot) then
+    if hoverOwner ~= owner then ClearHover() end
+    hoverOwner = owner
+    ns.ShowCursorBadge(owner, "professions")
+  else
+    ClearHover()
+  end
+end
+
+local cursorHooked
+local function HookCursor()
+  if cursorHooked or not (GameTooltip and GameTooltip.SetBagItem) then return end
+  cursorHooked = true
+  hooksecurefunc(GameTooltip, "SetBagItem", OnSetBagItem)
+  GameTooltip:HookScript("OnHide", ClearHover)
+end
+
 local hooked
 local function Hook()
+  HookCursor()
   if hooked then return end
   if C_Container and C_Container.UseContainerItem then
     hooksecurefunc(C_Container, "UseContainerItem", OnUse)
@@ -244,7 +294,7 @@ end
 
 function RS.ApplySettings()
   if Enabled() then Hook() end
-  if not Enabled() then pending = nil end
+  if not Enabled() then pending = nil; ClearHover() end
 end
 
 local ev = CreateFrame("Frame")

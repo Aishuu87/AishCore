@@ -547,6 +547,58 @@ ns.Modules = {}
 ns.Defaults = {}
 ns.DB = {}  -- sera rempli par la SavedVariable au login
 
+-- Sorts retires du jeu (Retail), encore presents dans les donnees du client : jamais proposes ni rediscoverts,
+-- et purges des SavedVariables au chargement (auras decouvertes, emplacements de la Barre de rotation).
+-- Bloc do : pas de local de plus dans ce chunk.
+ns.REMOVED_SPELLS = ns.IsForever and {} or {
+  [263165] = true,   -- Torrent du Vide (Pretre Ombre)
+}
+do
+  local function PurgeIDs(list)
+    if type(list) ~= "table" then return end
+    for i = #list, 1, -1 do
+      if ns.REMOVED_SPELLS[list[i]] then table.remove(list, i) end
+    end
+  end
+  local function Purge()
+    if not next(ns.REMOVED_SPELLS) then return end
+    -- Auras decouvertes : registre du compte, puis copie de chaque profil d'auras
+    local aura = type(AishUIAuraDB) == "table" and AishUIAuraDB or nil
+    if aura then
+      for _, reg in pairs(type(aura.discovery) == "table" and aura.discovery or {}) do
+        if type(reg) == "table" then for sid in pairs(ns.REMOVED_SPELLS) do reg[sid] = nil end end
+      end
+      for _, prof in pairs(type(aura.profiles) == "table" and aura.profiles or {}) do
+        local ds = type(prof) == "table" and prof.discoveredSpells
+        for _, spells in pairs(type(ds) == "table" and ds or {}) do
+          if type(spells) == "table" then for sid in pairs(ns.REMOVED_SPELLS) do spells[sid] = nil end end
+        end
+      end
+    end
+    -- Barre de rotation : emplacements sauvegardes par spe, dans chaque profil
+    local root = type(AishaddonDB) == "table" and AishaddonDB._profiles or nil
+    for _, prof in pairs(type(root) == "table" and root or {}) do
+      local bySpec = type(prof) == "table" and type(prof.priorityBar) == "table" and prof.priorityBar.slotsBySpec
+      for _, slots in pairs(type(bySpec) == "table" and bySpec or {}) do
+        for _, slot in pairs(type(slots) == "table" and slots or {}) do
+          if type(slot) == "table" then
+            PurgeIDs(slot.spellIDs)
+            if type(slot.stealth) == "table" then for sid in pairs(ns.REMOVED_SPELLS) do slot.stealth[sid] = nil end end
+          end
+        end
+      end
+    end
+  end
+  -- ADDON_LOADED d'AishCore : SavedVariables lues, avant les modules (ce cadre est cree en premier)
+  local f = CreateFrame("Frame")
+  f:RegisterEvent("ADDON_LOADED")
+  f:SetScript("OnEvent", function(self, _, name)
+    if name ~= addonName then return end
+    self:UnregisterEvent("ADDON_LOADED")
+    pcall(Purge)
+  end)
+end
+
 -- Reserve certains reglages (couleurs de cast par ecole, monture Vol Ascendant)
 -- aux profils ayant le champ racine kfe2pr_tmtc dans le SavedVariables original.
 function ns.HasHeroicFeatures()
@@ -2292,6 +2344,155 @@ do
           f:EnableMouse(on)
         end
       end
+    end)
+  end
+end
+
+-- Curseur d'action : pendant le survol, notre icone prend la place du pointeur, pour signaler l'action d'un clic.
+-- SetCursor ne prend que des images des donnees du jeu (fichier d'addon = carre noir) : le vrai curseur passe
+-- sur une tuile de carte 32 px entierement transparente (methode de l'addon Glint) et l'icone suit la souris,
+-- coin haut-gauche = pointe. Le client remet son curseur (ResetCursor des boutons, CURSOR_CHANGED) : vide aussitot.
+-- Curseur logiciel pendant le survol (le curseur materiel ignore l'alpha), cf. SoftCursor.
+-- Aucune image vide chargee : repli sur un badge a cote du pointeur.
+-- ns.ShowCursorBadge(owner, key) : actif tant que la souris reste sur `owner` ; ns.HideCursorBadge(owner).
+do
+  -- Icones extraites des donnees Retail (absentes de Forever) : fichiers de l'addon, 128 px
+  local DIR = "Interface\\AddOns\\AishCore\\Media\\Cursor\\"
+  ns.CURSOR_BADGES = {
+    professions = DIR .. "Professions",  -- atlas Cursor_WorkOrders_128 (pointe du curseur comprise)
+    hide        = DIR .. "Hide",         -- gamepad-radial-icon-groupfinder-disabled
+    interact    = DIR .. "Interact",     -- atlas Cursor_Interact_128 : clic droit sur la hitbox d'un module
+    preview     = DIR .. "Preview",      -- atlas Cursor_EngineerSkin_128 : clic droit dans un apercu de page
+    track       = DIR .. "Track",        -- atlas Cursor_Track_128 : clic = marqueur sur la carte
+  }
+  local CURSOR_PX = { [0] = 32, 48, 64, 96, 128 }   -- CVar cursorSizePreferred (-1 = auto -> 32)
+  -- Images 32 px transparentes presentes sur Retail comme sur Forever ; la premiere qui se charge reste
+  local EMPTIES = {
+    "Interface\\WorldMap\\Talador\\Gulrok4",
+    "Interface\\AdventureMap\\Shadowlands\\Torghast\\TG93_Floor_MM\\C30",
+  }
+  local empty, misses, replaced = 1, 0, false
+  local badge, owner, cur, hooked, SoftCursor
+
+  -- Curseur vide ; false si aucune image n'a pu servir (SetCursor peut refuser le temps du chargement)
+  local function PutEmpty()
+    local img = EMPTIES[empty]
+    if not img then return false end
+    SoftCursor(true)
+    if SetCursor(img) then misses = 0; return true end
+    misses = misses + 1
+    if misses >= 120 then empty, misses = empty + 1, 0 end
+    return false
+  end
+
+  -- Taille du curseur du jeu, convertie en unites d'UI
+  local function CursorSize(self)
+    local px = CURSOR_PX[tonumber(GetCVar and GetCVar("cursorSizePreferred") or "") or -1] or 32
+    local _, physH = GetPhysicalScreenSize()
+    local unit = self:GetEffectiveScale() * ((physH and physH > 0) and physH / 768 or 1)
+    return px / unit
+  end
+
+  -- Curseur materiel : l'alpha de l'image est ignore (carre noir). Curseur logiciel (CVar HardwareCursor = 0)
+  -- le temps du survol seulement ; le reglage du joueur est garde dans AishaddonDB (rendu meme apres un crash).
+  SoftCursor = function(on)
+    if not (C_CVar and C_CVar.GetCVar and C_CVar.SetCVar) then return end
+    local db = type(AishaddonDB) == "table" and AishaddonDB or nil
+    if on then
+      local now = C_CVar.GetCVar("HardwareCursor")
+      if now and now ~= "0" then
+        if db and db._hwCursor == nil then db._hwCursor = now end
+        C_CVar.SetCVar("HardwareCursor", "0")
+      end
+    elseif db and db._hwCursor ~= nil then
+      C_CVar.SetCVar("HardwareCursor", db._hwCursor)
+      db._hwCursor = nil
+    end
+  end
+  local restore = CreateFrame("Frame")
+  restore:RegisterEvent("PLAYER_LOGIN")
+  restore:RegisterEvent("PLAYER_LOGOUT")
+  restore:SetScript("OnEvent", function() pcall(SoftCursor, false) end)
+
+  local function Release()
+    owner = nil
+    if badge then badge:Hide() end
+    if replaced then replaced = false; ResetCursor() end
+    SoftCursor(false)
+  end
+
+  -- Remet le curseur vide (le client vient de remettre le sien)
+  local busy
+  local function Again()
+    if busy or not (owner and badge and badge:IsShown() and EMPTIES[empty]) then return end
+    if GetCursorInfo() or (SpellIsTargeting and SpellIsTargeting()) then return end
+    busy = true
+    replaced = PutEmpty() or replaced
+    busy = false
+  end
+
+  local function Follow(self)
+    if not (owner and owner:IsVisible() and owner:IsMouseOver()) then
+      Release()
+      return
+    end
+    local x, y = GetCursorPosition()
+    local s = self:GetEffectiveScale()
+    self:ClearAllPoints()
+    local size = replaced and cur or math.max(24, cur * 0.85)
+    if self:GetWidth() ~= size then self:SetSize(size, size) end
+    if replaced then
+      -- A la place du pointeur : coin haut-gauche sur la pointe
+      self:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x / s - 1, y / s + 1)
+    else
+      -- Repli : sous la pointe, a droite du dessin du curseur
+      self:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x / s + cur * 0.45, y / s - cur * 0.5)
+    end
+  end
+
+  function ns.ShowCursorBadge(o, key)
+    local d = ns.CURSOR_BADGES[key]
+    if not (o and d) then return end
+    if not badge then
+      badge = CreateFrame("Frame", nil, UIParent)
+      badge:SetFrameStrata("TOOLTIP")
+      badge:SetFrameLevel(250)
+      badge:EnableMouse(false)
+      badge.tex = badge:CreateTexture(nil, "OVERLAY")
+      badge.tex:SetAllPoints()
+      badge:SetScript("OnUpdate", Follow)
+      badge:Hide()
+    end
+    if not hooked then
+      hooked = true
+      hooksecurefunc("ResetCursor", Again)
+      badge:RegisterEvent("CURSOR_CHANGED")
+      badge:SetScript("OnEvent", Again)
+    end
+    owner = o
+    cur = CursorSize(badge)
+    badge.tex:SetTexture(d)
+    badge:Show()
+    -- Pas de curseur vide si un objet est tenu ou un sort attend sa cible
+    busy = true
+    replaced = not (GetCursorInfo() or (SpellIsTargeting and SpellIsTargeting())) and PutEmpty() or false
+    busy = false
+    Follow(badge)
+  end
+
+  function ns.HideCursorBadge(o)
+    if not owner or (o and o ~= owner) then return end
+    Release()
+  end
+
+  -- Curseur `key` au survol de `btn` (frames non securisees : HookScript OnEnter / OnLeave). Hooks poses a l'image
+  -- suivante : les pages appellent SetScript("OnEnter") apres la creation, ce qui effacerait un hook immediat.
+  function ns.AttachCursor(btn, key)
+    if not btn or not btn.HookScript or btn._aishCursor then return end
+    btn._aishCursor = key
+    C_Timer.After(0, function()
+      btn:HookScript("OnEnter", function(self) ns.ShowCursorBadge(self, self._aishCursor) end)
+      btn:HookScript("OnLeave", function(self) ns.HideCursorBadge(self) end)
     end)
   end
 end

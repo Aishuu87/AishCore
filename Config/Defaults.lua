@@ -1314,8 +1314,8 @@ ns.Defaults = {
     -- Texte
     font = ns.FONT_FALLBACK, fontSizeCustom = false, fontSize = 14, outline = "NONE",
     shadow = true, shadowAlpha = 0.9, shadowOffset = 1, spacing = 2,
-    -- Fond : "shadow" (ombre douce derriere chaque ligne), "solid" (panneau), "none" ; bgHover = fond visible seulement au survol
-    bgStyle = "shadow", bgColor = { 0, 0, 0, 0.55 }, bgPad = 10, bgEdge = 24, bgHover = false,
+    -- Fond : "shadow" (ombre diffuse derriere chaque ligne), "shadowSharp" (ombre nette), "solid" (panneau), "none" ; bgHover = fond visible seulement au survol
+    bgStyle = "shadow", bgColor = { 0, 0, 0, 0.55 }, bgPad = 10, bgEdge = 24, bgFeather = 16, bgHover = false,
     bgBorderSize = 0, bgBorderColor = { 0, 0, 0, 1 },
     -- Elements de Blizzard
     hideButtons = true, hideScrollBar = true, styleTabs = true, styleEditBox = true,
@@ -1336,7 +1336,8 @@ ns.Defaults = {
     -- Messages epures
     cleanMoney = true, cleanLoot = true, lootIcons = true, othersLootQuality = 0,
     cleanCurrency = true, cleanXP = true, cleanRep = true, cleanSkill = true, cleanHonor = true,
-    cleanZone = true, hideChannelLeave = true, cleanFriends = true, cleanQuest = true, hideAFK = true, shortChannels = true, webLinks = true,
+    cleanZone = true, hideChannelLeave = true, hideChannelChange = true, cleanFriends = true, cleanQuest = true, hideAFK = true, shortChannels = true, webLinks = true,
+    playerLevel = true, guildNote = true,
     copyButton = true, jumpButton = true,
     zoneDelay = 3,   -- secondes de zone stable avant la ligne "Ancienne > Nouvelle" (frontieres)
     -- Onglets
@@ -1404,6 +1405,7 @@ ns.Defaults = {
     spellIDModifier = "NONE", -- touche requise : NONE / ALT / SHIFT / CTRL
     spellRanks     = true,    -- grimoire (Forever) : nouveau rang a poser sur les barres (Modules/SpellRanks.lua)
     craftableReagents = true, -- fenetre de metier : ingredients fabricables marques (Modules/CraftableReagents.lua)
+    unlearnedRecipes = false, -- fenetre de metier (Forever) : filtre "Recettes non connues" (Modules/RecipeSources.lua)
     reagentSearch  = true,    -- sacs : clic droit sur un ingredient -> metier ouvert sur sa recherche (Modules/ReagentSearch.lua)
   },
 

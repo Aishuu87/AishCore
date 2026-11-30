@@ -5790,7 +5790,8 @@ function PriorityBar.GetSpecSpells()
             for slot = startSlot, endSlot do
               local bank = Enum.SpellBookSpellBank and Enum.SpellBookSpellBank.Player or "spell"
               local ok3, info = pcall(C_SpellBook.GetSpellBookItemInfo, slot, bank)
-              if ok3 and info and info.spellID and info.spellID > 0 and not seen[info.spellID] then
+              if ok3 and info and info.spellID and info.spellID > 0 and not seen[info.spellID]
+                and not (ns.REMOVED_SPELLS and ns.REMOVED_SPELLS[info.spellID]) then
                 if not info.isPassive then
                   seen[info.spellID] = true
                   local name = info.name

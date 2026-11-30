@@ -1276,6 +1276,9 @@ ev:SetScript("OnEvent", function(_, event, arg1, _, spellID)
     CheckInjuredSoon()
   elseif event == "PLAYER_ENTERING_WORLD" then
     ExtraBars.ApplySettings()
+    -- Au chargement, la vie "change" (0 -> vie actuelle) : verdict "blesse" vrai quelques secondes, et aucun
+    -- UNIT_HEALTH ne viendra le corriger a pleine vie -> reverifier une fois son delai ecoule
+    CheckInjuredSoon()
   else
     -- Sacs / équipement / données d'objet arrivées : en combat, seuls les compteurs bougent
     if (event == "BAG_UPDATE_DELAYED" or event == "PLAYER_EQUIPMENT_CHANGED") and not BagsChanged() then

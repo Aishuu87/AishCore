@@ -3462,6 +3462,27 @@ local SEC_COLORS = {
 }
 local SEC_DIM = 0.25  -- alpha quand vide/en cd
 
+-- Talent Armes du Maelstrom (Forever) : sans lui, pas d'orbes (cf. DetectSecondaryDots). Talents changes ->
+-- orbes reevaluees (SPELLS_CHANGED evite : il tombe en continu, cf. Core.lua). Bloc do : limite des 200 locales.
+ResourceCircle.MW_TALENT = 408498
+do
+  if ns.IsForever then
+    local f, pending = CreateFrame("Frame"), false
+    for _, e in ipairs({ "PLAYER_TALENT_UPDATE", "CHARACTER_POINTS_CHANGED", "LEARNED_SPELL_IN_TAB",
+      "TRAIT_CONFIG_UPDATED", "PLAYER_ENTERING_WORLD" }) do
+      pcall(f.RegisterEvent, f, e)
+    end
+    f:SetScript("OnEvent", function()
+      if pending or ns._playerClass ~= "SHAMAN" then return end
+      pending = true
+      C_Timer.After(0.5, function()
+        pending = false
+        if ResourceCircle.DetectSecondaryDots then ResourceCircle.DetectSecondaryDots() end
+      end)
+    end)
+  end
+end
+
 -- Compteur de stacks d'Armes du Maelstrom (408505). Hors combat : lecture exacte de applications.
 -- En combat (valeur secrete) : chaque gain de stack remet la duree au max, ce qui declenche un SetCooldown
 -- CDM sur la case de l'aura (cf. ns.SubscribeCDMAuraRefresh). Absente -> 0, apparition -> 1, chaque refresh
@@ -3573,6 +3594,42 @@ function mw.Tick()
   return mw.count
 end
 
+-- Compte exact par la duree d'incantation d'Eclair : chaque stack la reduit de 20 % (5 = instantane).
+-- La hate est annulee par le rapport a un sort de reference non affecte (Esprit ancestral). La base (0 stack) est
+-- etalonnee des que les stacks sont lisibles (hors combat), talents compris. nil = illisible -> orbes natives.
+-- mw.src = "native" (/aamw native) force l'ancien systeme.
+mw.BOLT, mw.REF, mw.NS = 403, 2008, 16188
+function mw.CastOf(id)
+  local name = C_Spell.GetSpellName(id)
+  local ok, info = pcall(C_Spell.GetSpellInfo, name or id)
+  if not (ok and info) then return nil end
+  local ct = info.castTime
+  if ct == nil or (issecretvalue and issecretvalue(ct)) then return nil end
+  return tonumber(ct)
+end
+
+function mw.CastCount()
+  local ct = mw.CastOf(mw.BOLT)
+  if not ct then return nil end
+  local ref = mw.CastOf(mw.REF)
+  local norm = (ref and ref > 0) and (ct / ref) or ct
+  if (ref and ref > 0) ~= mw.refMode then mw.refMode, mw.base = (ref and ref > 0), nil end  -- unite changee
+  local exact = mw.ReadExact()
+  if exact then
+    if exact < mw.MAX and ct > 0 then mw.base = norm / (1 - 0.2 * exact) end
+    return exact
+  end
+  if not mw.base then return nil end
+  if ct == 0 then
+    -- Rapidite de la nature rend aussi Eclair instantane (ignoree si son aura est illisible)
+    local okN, a = pcall(C_UnitAuras.GetPlayerAuraBySpellID, mw.NS)
+    if okN and a ~= nil and not (issecretvalue and issecretvalue(a)) then return mw.count end
+    return mw.MAX
+  end
+  local n = math.floor((1 - norm / mw.base) / 0.2 + 0.5)
+  return math.max(0, math.min(mw.MAX, n))
+end
+
 -- Forever, en combat : l'aura est secrete (aucune presence ni refresh lisibles, pas de CDM). Seule voie : des
 -- AuraContainer natifs (meme recette que les charges du bouclier, EnsureShieldNative), filtres sur 408505 ;
 -- Blizzard ecrit le compte dans une FontString via un formateur numerique dont les paliers produisent un glyphe
@@ -3613,6 +3670,7 @@ function mw.Cfg()
     glow      = cfg[mw.PFX .. "glow"] ~= false,
     glowColor = Themed("glowThemed", "glow", glowColor),
     glowSize  = cfg[mw.PFX .. "glowSize"] or 2.2,
+    maxColor  = cfg[mw.PFX .. "maxColor"] or { 0.45, 0.90, 1.00, 1 },
   }
 end
 
@@ -3645,6 +3703,13 @@ function mw.StyleLayer(kind, i, px, c)
   end
   local ok, err = pcall(n.fmt.SetBreakpoints, n.fmt, bp)
   if not ok then mw.nativeErr = "paliers: " .. tostring(err) end
+end
+
+-- Bouton d'aura natif (tooltip au survol) : survolable seulement quand son conteneur est visible (alpha > 0),
+-- sinon le cercle masque laisse une zone invisible qui affiche le tooltip. t = { btn, mouse }.
+function ns.SetAuraBtnMouse(t, on)
+  if not (t and t.btn) or t.mouse == on then return end
+  if pcall(t.btn.EnableMouse, t.btn, on) then t.mouse = on end
 end
 
 function mw.CreateLayer(kind, i)
@@ -3689,6 +3754,8 @@ function mw.CreateLayer(kind, i)
           fs:SetJustifyH("CENTER")
           fs:SetPoint("CENTER", btn, "CENTER", 0, 0)
           n.btn, n.fs = btn, fs
+          n.mouse = nil
+          ns.SetAuraBtnMouse(n, (n.a or 0) > 0)
           n.sig = nil
           mw.StyleLayer(kind, i, n.px or 16, mw.Cfg())
           btn:SetApplicationCount(fs, { formatter = n.fmt })
@@ -3753,6 +3820,7 @@ function mw.SyncNative(visible)
           mw.StyleLayer(kind, i, px, c)
         end
         if n.a ~= la then n.a = la; n.c:SetAlpha(la) end
+        ns.SetAuraBtnMouse(n, la > 0)
       end
     end
   end
@@ -3840,6 +3908,14 @@ SlashCmdList["AISHMWORBS"] = function(arg)
     print("|cff33bbffArmes du Maelstrom|r mode : " .. arg)
     return
   end
+  if arg == "native" or arg == "cast" then
+    mw.src = arg
+    print("|cff33bbffArmes du Maelstrom|r source : " .. arg)
+    return
+  end
+  print(string.format("|cff33bbffArmes du Maelstrom|r source=%s cast=%s eclair=%s ref=%s base=%s",
+    tostring(mw.src or "cast"), tostring(mw.cast), tostring(mw.CastOf(mw.BOLT)), tostring(mw.CastOf(mw.REF)),
+    mw.base and string.format("%.4f", mw.base) or "nil"))
   local A = ns.Auras
   local ids = {}
   for sid in pairs(mw.ids) do
@@ -3917,7 +3993,8 @@ function ResourceCircle.DetectSecondaryDots()
       newType = "ARCANE_CHARGES"
       newCount = 4
     end
-  elseif playerClass == "SHAMAN" and ns.IsForever then  -- Retail : Maelstrom deja affiche comme ressource
+  elseif playerClass == "SHAMAN" and ns.IsForever  -- Retail : Maelstrom deja affiche comme ressource
+    and IsPlayerSpell and IsPlayerSpell(ResourceCircle.MW_TALENT) then  -- seulement avec le talent
     newType = "MAELSTROM_ORBS"
     newCount = ResourceCircle._mw.MAX
   -- Warlock Démonologie (Coeur démoniaque) : orbes désactivées, lecture des stacks via GetPlayerAuraBySpellID peu fiable en combat.
@@ -4347,6 +4424,26 @@ function ResourceCircle.UpdateSecDots()
     -- Orbes dessinees par Blizzard (conteneurs natifs, cf. mw.EnsureNative) : nos frames restent cachees
     local mwt = ResourceCircle._mw
     mwt.Tick()   -- compteur conserve pour /aamw
+    local cnt = (mwt.src ~= "native") and mwt.CastCount() or nil
+    mwt.cast = cnt
+    if cnt then
+      -- Compte lisible (duree d'Eclair) : vraies orbes, arrivee animee comme les points de combo
+      mwt.SyncNative(false)
+      local c = mwt.Cfg()
+      if cnt >= mwt.MAX then c.color = c.maxColor end   -- couleur max. stacks
+      for i = 1, secDotCount do
+        local f, oa = secDots[i], secDotAnims[i]
+        if f and oa then
+          if i <= cnt then
+            if circleVisible then oa.target = 1 end
+          else
+            oa.target = 0
+          end
+          mwt.DrawPreviewDot(f, f:GetWidth() or 16, c, true)   -- suit l'emplacement (cache = rien)
+        end
+      end
+      return
+    end
     mwt.EnsureNative()
     mwt.SyncNative(circleVisible)
     -- Nos frames d'orbes ne gardent que le fond des 5 emplacements (couleur du reglage, alpha 0 = sans fond)
@@ -4781,6 +4878,8 @@ function ResourceCircle.EnsureShieldSlot(def, fi, sid)
             btn:SetApplicationCount(fs, {})
           end
           s.fs, s.btn = fs, btn
+          s.mouse = nil
+          ns.SetAuraBtnMouse(s, (s.c:GetAlpha() or 0) > 0)
           -- Tirets de deco sur le bouton aussi : Blizzard les montre / masque avec lui (bouclier tombe en combat)
           s.dl = btn:CreateFontString(nil, "OVERLAY", nil, 7)
           s.dr = btn:CreateFontString(nil, "OVERLAY", nil, 7)
@@ -4832,7 +4931,7 @@ function ResourceCircle.MirrorShieldNative(def)
     local pa = UIParent:GetEffectiveAlpha()
     a = (pa and pa > 0) and (f:GetEffectiveAlpha() / pa) or f:GetAlpha()
   end
-  for _, s in pairs(def._slots) do s.c:SetAlpha(a) end
+  for _, s in pairs(def._slots) do s.c:SetAlpha(a); ns.SetAuraBtnMouse(s, a > 0) end
 end
 
 -- Les conteneurs suivent la visibilite et l'opacite du texte secondaire (apparitions / pops compris)
