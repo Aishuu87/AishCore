@@ -709,11 +709,17 @@ local function InjectUnlearned(page)
     return cn
   end
 
+  -- Chaque Insert invalide le provider, et la ScrollBox se redessine aussitot (FullUpdate) : avec ~100 recettes,
+  -- gros freeze, repete a chaque reconstruction de la liste (elle suit la distance aux stations d'artisanat, donc
+  -- en continu en marchant). Provider detache le temps des insertions, puis rattache une seule fois.
+  local detached = false
   for _, ri in ipairs(Unlearned(profID)) do
     if not present[ri.recipeID] and (not search or ri._lname:find(search, 1, true)) then
+      if not detached and sb.RemoveDataProvider then sb:RemoveDataProvider(); detached = true end
       CategoryNode(ri.categoryID or 0):Insert({ recipeInfo = ri, order = 0 })
     end
   end
+  if detached then sb:SetDataProvider(dp, true) end   -- true : position de defilement gardee
   if list.NoResultsText then list.NoResultsText:SetShown(dp:IsEmpty()) end
 end
 

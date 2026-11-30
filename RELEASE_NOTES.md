@@ -1,5 +1,10 @@
 # AishCore
 
+## [v4.8.10](https://github.com/Aishuu87/AishCore/tree/v4.8.10) (2026-11-30)
+
+### Fixes
+- Improved performance when opening the profession window with the "Unlearned Recipes" filter.
+
 ## [v4.8.9](https://github.com/Aishuu87/AishCore/tree/v4.8.9) (2026-11-30)
 
 ### General

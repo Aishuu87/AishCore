@@ -8,6 +8,13 @@ local addonName, ns = ...
 
 ns.PatchNotes = {
   {
+    version = "4.8.10", date = "2026-11-30",
+    lines = {
+      { k = "h", t = "Fixes", fr = "Correctifs" },
+      { k = "li", lvl = 1, link = { page = "comfortQoL" }, t = "Improved performance when opening the profession window with the \"Unlearned Recipes\" filter.", fr = "Optimisation des performances à l'ouverture de la page des métiers avec le filtre \"recettes inconnues\"." },
+    },
+  },
+  {
     version = "4.8.9", date = "2026-11-30",
     lines = {
       { k = "h", t = "General", fr = "Général" },
