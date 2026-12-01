@@ -1,5 +1,23 @@
 # AishCore
 
+## [v4.8.12](https://github.com/Aishuu87/AishCore/tree/v4.8.12) (2026-12-01)
+
+### General
+- A new alert shows when addons conflict with AishCore and offers to disable them.
+
+### Unlearned Recipes
+- Many recipes (new on Forever) now correctly show their source.
+- The Merchant's Favor vendors (The Barrens / Redridge Mountains) now have their correct coordinates.
+- Left-click the source name to pin the tooltip, then right-click the other alternative sources to mark them on the map.
+
+### Central Circle
+- FIX: The orbs could sometimes show the letter "A".
+- FIX: Mouseover tooltips now only show on the orbs, not in a wide radius around them.
+
+### Chat
+- FIX: The chat could sometimes be duplicated with the "Smooth scrolling" option.
+- FIX: The timestamp could sometimes overflow the chat frame.
+
 ## [v4.8.11](https://github.com/Aishuu87/AishCore/tree/v4.8.11) (2026-12-01)
 
 ### Unlearned Recipes

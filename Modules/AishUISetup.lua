@@ -108,7 +108,7 @@ function DisplaySetupPopup(name, titleText, msgText, buttons)
     ProcessQueue()
   end)
 
-  local W, H = 560, 260
+  local W, H = buttons.boxWidth or 560, 260   -- boxWidth : libellés de boutons longs
   local box = CreateFrame("Frame", nil, popup)
   box:SetSize(W, H)
   box:SetPoint("CENTER", 0, 40)

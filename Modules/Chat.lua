@@ -639,6 +639,16 @@ function Chat.EnsureLayer(cf, st)
   f:EnableMouse(false)
   st.layer = f
   st.rows = {}
+  -- Heures coupees comme le texte, au haut / bas de la zone de texte (colonne a gauche comprise). Le test GetTop()
+  -- d'UpdateLines ne suffit pas : en instance la geometrie est secrete, les heures des lignes cachees au-dessus
+  -- du tchat s'affichaient alors seules.
+  local area = cf.FontStringContainer or cf
+  local clip = CreateFrame("Frame", nil, f)
+  clip:SetPoint("TOPLEFT", area, "TOPLEFT", -400, 0)
+  clip:SetPoint("BOTTOMRIGHT", area, "BOTTOMRIGHT", 0, 0)
+  clip:SetClipsChildren(true)
+  clip:EnableMouse(false)
+  st.tsClip = clip
   return f
 end
 
@@ -731,7 +741,7 @@ local function NewRow(st)
     r[k] = t
   end
   if CreateColor then r.cA, r.cB, r.cC, r.cD = CreateColor(0, 0, 0, 0), CreateColor(0, 0, 0, 0), CreateColor(0, 0, 0, 0), CreateColor(0, 0, 0, 0) end
-  r.ts = f:CreateFontString(nil, "ARTWORK")
+  r.ts = (st.tsClip or f):CreateFontString(nil, "ARTWORK")
   r.ts:SetJustifyH("RIGHT")
   r.ts:SetWordWrap(false)
   r.ts:Hide()
@@ -1081,22 +1091,64 @@ local Anim = {}   -- poussee et glissement (une seule locale : limite des 200 du
 -- glissait. Poussee : les lignes ancrees au conteneur (celle du bas, les autres lui sont chainees) sont descendues
 -- de `h` puis remontees ; ombres et heures, ancrees aux lignes, suivent. Glissement : la ligne du bas part de la
 -- gauche ; ce qui lui est ancre (ligne du dessus, son ombre, son heure) est compense, seul son texte glisse.
+-- st.wr[obj][point] = { rel, x, y } : derniere ancre ecrite par l'animation. Blizzard refait les lignes
+-- (RefreshLayout : taille, police) en reattribuant les memes objets texte dans un autre ordre ; une ancre qui ne
+-- correspond plus a notre derniere ecriture est la sienne : on n'y touche plus (sinon l'ancre "bas du chat"
+-- etait recollee sur une ligne qui n'est plus celle du bas -> lignes dupliquees / superposees).
+function Anim.Ours(st, obj, p)
+  local w = st.wr and st.wr[obj] and st.wr[obj][p]
+  if not w then return true end   -- jamais ecrite : encore celle lue au depart
+  for i = 1, obj:GetNumPoints() do
+    local cp, rel, _, x, y = obj:GetPoint(i)
+    if cp == p then
+      if Secret(x) or Secret(y) then return false end
+      return rel == w[1] and math.abs((x or 0) - w[2]) < 0.01 and math.abs((y or 0) - w[3]) < 0.01
+    end
+  end
+  return false
+end
+
+function Anim.Pts(st, fn)
+  if st.push then for _, pt in ipairs(st.push.pts) do fn(pt) end end
+  if st.slide then
+    for _, pt in ipairs(st.slide.own) do fn(pt) end
+    for _, pt in ipairs(st.slide.deps) do fn(pt) end
+  end
+end
+
+-- Abandon : ancres d'origine reposees, seulement la ou l'animation est encore maitre de l'ancre
+function Anim.Drop(st)
+  Anim.Pts(st, function(pt)
+    if Anim.Ours(st, pt[1], pt[2]) then pt[1]:SetPoint(pt[2], pt[3], pt[4], pt[5], pt[6]) end
+  end)
+  st.push, st.slide, st.wr = nil, nil, nil
+end
+
 function Anim.Apply(st)
   local push, slide = st.push, st.slide
+  if not (push or slide) then st.wr = nil; return end
+  local stale = false
+  Anim.Pts(st, function(pt) if not stale and not Anim.Ours(st, pt[1], pt[2]) then stale = true end end)
+  if stale then Anim.Drop(st); return end
+  local wr = st.wr or setmetatable({}, { __mode = "k" })
+  st.wr = wr
+  local function Set(pt, x, y)
+    pt[1]:SetPoint(pt[2], pt[3], pt[4], x, y)
+    wr[pt[1]] = wr[pt[1]] or {}
+    wr[pt[1]][pt[2]] = { pt[3], x, y }
+  end
   local pOff = push and push.cur or 0
   local sx = slide and slide.cur or 0
   local sLine = slide and slide.line
   if push then
-    for _, pt in ipairs(push.pts) do
-      pt[1]:SetPoint(pt[2], pt[3], pt[4], pt[5] - (pt[1] == sLine and sx or 0), pt[6] - pOff)
-    end
+    for _, pt in ipairs(push.pts) do Set(pt, pt[5] - (pt[1] == sLine and sx or 0), pt[6] - pOff) end
   end
   if slide then
     local pushed = push and push.line == sLine
     for _, pt in ipairs(slide.own) do
-      if not (pushed and pt.ext) then pt[1]:SetPoint(pt[2], pt[3], pt[4], pt[5] - sx, pt[6]) end
+      if not (pushed and pt.ext) then Set(pt, pt[5] - sx, pt[6]) end
     end
-    for _, pt in ipairs(slide.deps) do pt[1]:SetPoint(pt[2], pt[3], pt[4], pt[5] + sx, pt[6]) end
+    for _, pt in ipairs(slide.deps) do Set(pt, pt[5] + sx, pt[6]) end
   end
 end
 
@@ -1107,6 +1159,7 @@ function Anim.Reset(st, keepPush)
   Anim.Apply(st)
   st.slide = nil
   if not keepPush then st.push = nil end
+  if not (st.push or st.slide) then st.wr = nil end
 end
 
 do
@@ -1172,14 +1225,8 @@ function Anim.Step(cf, st, elapsed)
   local l1 = lines and lines[1]
   local push, slide = st.push, st.slide
   -- Abandon : ancres d'origine reposees d'abord, sinon la ligne restait decalee (coupee a gauche)
-  local dropP, dropS = push and l1 ~= push.line, slide and l1 ~= slide.line
-  if dropP or dropS then
-    if dropP then push.cur = 0 end
-    if dropS then slide.cur = 0 end
-    Anim.Apply(st)
-    if dropP then st.push, push = nil, nil end
-    if dropS then st.slide, slide = nil, nil end
-  end
+  -- (ancres reprises par Blizzard laissees telles quelles, cf. Anim.Ours)
+  if (push and l1 ~= push.line) or (slide and l1 ~= slide.line) then Anim.Drop(st); return end
   if not (push or slide) then return end
   for _, a in ipairs({ push, slide }) do
     a.t = a.t + elapsed
@@ -1190,8 +1237,9 @@ function Anim.Step(cf, st, elapsed)
     end
   end
   Anim.Apply(st)
-  if push and push.done then st.push = nil end
-  if slide and slide.done then st.slide = nil end
+  if st.push and push and push.done then st.push = nil end
+  if st.slide and slide and slide.done then st.slide = nil end
+  if not (st.push or st.slide) then st.wr = nil end
 end
 
 local function LineAnim(st, line)
@@ -1335,6 +1383,22 @@ function HoldAlphas(cf)   -- declaree avant UpdateLines
   end
 end
 
+-- Chuchotement envoye par soi (heure seulement, le message n'est pas lu) : l'onglet temporaire qu'il ouvre ne doit
+-- pas s'allumer comme non lu. L'ordre entre cet evenement et l'habillage de la fenetre n'est pas garanti : meme
+-- image (GetTime identique) dans les deux sens.
+do
+  local f = CreateFrame("Frame")
+  f:RegisterEvent("CHAT_MSG_WHISPER_INFORM")
+  f:RegisterEvent("CHAT_MSG_BN_WHISPER_INFORM")
+  f:SetScript("OnEvent", function()
+    local now = GetTime()
+    Chat.lastInform = now
+    for _, st in pairs(S) do
+      if st.seedUnread == now then st.unread, st.seedUnread, st.ackAlert = nil, nil, true end
+    end
+  end)
+end
+
 local function SkinFrame(cf)
   local st = S[cf]
   if not st then st = {}; S[cf] = st end
@@ -1342,10 +1406,15 @@ local function SkinFrame(cf)
   local combat = IsCombatLog(cf)
   if not st.hooked and cf.AddMessage and not combat then
     st.hooked = true
-    -- nouvelle fenetre temporaire (chuchotement) habillee apres son premier message : deja non lue si cachee
+    -- nouvelle fenetre temporaire (chuchotement) habillee apres son premier message : deja non lue si cachee,
+    -- sauf si ce message est le notre
     if cf.isTemporary and not cf:IsVisible() then
       local n = cf.GetNumMessages and cf:GetNumMessages()
-      if n and not Secret(n) and n > 0 then st.unread = true end
+      if n and not Secret(n) and n > 0 then
+        local now = GetTime()
+        if Chat.lastInform == now then st.ackAlert = true
+        else st.unread, st.seedUnread = true, now end
+      end
     end
     SeedLog(cf, st)
     hooksecurefunc(cf, "AddMessage", OnMessage)
@@ -2683,23 +2752,32 @@ local LOOT_OTHER = Templates({
   "LOOT_ITEM_MULTIPLE", "LOOT_ITEM_PUSHED_MULTIPLE", "LOOT_ITEM_BONUS_ROLL_MULTIPLE",
   "LOOT_ITEM", "LOOT_ITEM_PUSHED", "LOOT_ITEM_BONUS_ROLL",
 })
-local function CleanLoot(msg)
-  local c = Cfg()
-  local a = Match(LOOT_SELF, msg)
+-- Artisanat (CHAT_MSG_TRADESKILLS, Forever : "Nom crée : [objet].", y compris pour soi) : meme rendu que le butin
+local CleanLoot
+do
+local CRAFT_SELF = Templates({ "TRADESKILL_LOG_FIRSTPERSON" })
+local CRAFT_OTHER = Templates({ "TRADESKILL_LOG_THIRDPERSON" })
+local function Other(who, link, n)
+  local minQ = Cfg().othersLootQuality or 0
+  if minQ > 0 then
+    local q = ItemQuality(link)
+    if q and q < minQ then return nil, true end
+  end
+  return GREY .. who .. "|r " .. ItemIcon(link) .. link .. Count(n)
+end
+function CleanLoot(msg)
+  local a = Match(LOOT_SELF, msg) or Match(CRAFT_SELF, msg)
   if a then
     local link = a[1]
     return GREEN .. "+|r " .. ItemIcon(link) .. link .. Count(a[2])
   end
   a = Match(LOOT_OTHER, msg)
-  if a then
-    local who, link = a[1], a[2]
-    local minQ = c.othersLootQuality or 0
-    if minQ > 0 then
-      local q = ItemQuality(link)
-      if q and q < minQ then return nil, true end
-    end
-    return GREY .. who .. "|r " .. ItemIcon(link) .. link .. Count(a[3])
-  end
+  if a then return Other(a[1], a[2], a[3]) end
+  a = Match(CRAFT_OTHER, msg)
+  if not a then return end
+  if a[1] == UnitName("player") then return GREEN .. "+|r " .. ItemIcon(a[2]) .. a[2] end
+  return Other(a[1], a[2])
+end
 end
 
 local MONEY = Templates({ "LOOT_MONEY_SPLIT_GUILD", "YOU_LOOT_MONEY_GUILD", "LOOT_MONEY_SPLIT", "YOU_LOOT_MONEY",
@@ -2888,6 +2966,7 @@ end
 --   - jamais de filtre sur les canaux des joueurs (dire, groupe, whispers...), secrets en instance.
 local FILTERS = {
   { "CHAT_MSG_LOOT", MakeFilter("cleanLoot", CleanLoot) },
+  { "CHAT_MSG_TRADESKILLS", MakeFilter("cleanLoot", CleanLoot) },
   { "CHAT_MSG_MONEY", MakeFilter("cleanMoney", CleanMoney) },
   { "CHAT_MSG_CURRENCY", MakeFilter("cleanCurrency", CleanCurrency) },
   { "CHAT_MSG_COMBAT_XP_GAIN", MakeFilter("cleanXP", CleanXP) },

@@ -8,6 +8,23 @@ local addonName, ns = ...
 
 ns.PatchNotes = {
   {
+    version = "4.8.12", date = "2026-12-01",
+    lines = {
+      { k = "h", t = "General", fr = "Général" },
+      { k = "li", lvl = 1, link = false, t = "A new alert shows when addons conflict with AishCore and offers to disable them.", fr = "Une nouvelle alerte indiquera s’il y a des addons en conflit avec AishCore et proposera de les désactiver." },
+      { k = "h", link = { page = "comfortQoL" }, t = "Unlearned Recipes", fr = "Recettes inconnues" },
+      { k = "li", lvl = 1, link = { page = "comfortQoL" }, t = "Many recipes (new on Forever) now correctly show their source.", fr = "De nombreuses recettes (nouvelles sur Forever) affichent désormais correctement leur source." },
+      { k = "li", lvl = 1, link = { page = "comfortQoL" }, t = "The Merchant's Favor vendors (The Barrens / Redridge Mountains) now have their correct coordinates.", fr = "Les vendeurs des Transports Logistiques (Tarides / Carmines) ont désormais leurs bonnes coordonnées." },
+      { k = "li", lvl = 1, link = { page = "comfortQoL" }, t = "Left-click the source name to pin the tooltip, then right-click the other alternative sources to mark them on the map.", fr = "Faire un clic gauche sur le nom de la source permet de figer l’infobulle, permettant ainsi de clic droit sur les autres sources alternatives pour les marquer sur la carte." },
+      { k = "h", link = { page = "resourceCircle" }, t = "Central Circle", fr = "Cercle central" },
+      { k = "li", lvl = 1, link = { page = "resourceCircle" }, t = "FIX: The orbs could sometimes show the letter \"A\".", fr = "FIX : Les orbes pouvaient parfois afficher la lettre “A”." },
+      { k = "li", lvl = 1, link = { page = "resourceCircle" }, t = "FIX: Mouseover tooltips now only show on the orbs, not in a wide radius around them.", fr = "FIX : les infobulles au passage de la souris ne s’afficheront seulement sur les orbes et pas dans un grand rayon autour." },
+      { k = "h", link = { page = "chat" }, t = "Chat", fr = "Tchat" },
+      { k = "li", lvl = 1, link = { page = "chat" }, t = "FIX: The chat could sometimes be duplicated with the \"Smooth scrolling\" option.", fr = "FIX : Le tchat pouvait parfois être duppliqué avec l’option “Défilement fluide”." },
+      { k = "li", lvl = 1, link = { page = "chat" }, t = "FIX: The timestamp could sometimes overflow the chat frame.", fr = "FIX : L’horodatage pouvait parfois dépasser du cadre de conversation." },
+    },
+  },
+  {
     version = "4.8.11", date = "2026-12-01",
     lines = {
       { k = "h", link = { page = "comfortQoL" }, t = "Unlearned Recipes", fr = "Recettes inconnues" },

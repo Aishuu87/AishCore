@@ -87,7 +87,25 @@ local function Place(sub, zone)
   return c or z
 end
 
--- Vendeurs a Faveurs marchandes (pas de position connue : nom et zone)
+-- Vendeurs a Faveurs marchandes : camp a l'ouest de la Croisee (Tarides) / aux Trois-Chemins (Les Carmines).
+-- Positions absentes des sources du script : { uiMapID, x, y } releves sur method.gg, par nom anglais (MV)
+local MF_POS = {
+  ["Gor'mak"]            = { 1413, 49.8, 29.6 },
+  ["Pawani"]             = { 1413, 49.6, 29.6 },
+  ["Apothecary Durelle"] = { 1413, 49.8, 29.6 },
+  ["Jim'bek"]            = { 1413, 49.6, 29.6 },
+  ["Fizzlefuse"]         = { 1413, 49.8, 29.6 },
+  ["Beneris"]            = { 1413, 49.6, 29.8 },
+  ["Aza'bek"]            = { 1413, 49.6, 29.4 },
+  ["Nina Surefire"]      = { 1433, 10.8, 72.6 },
+  ["Mivin Shadowweave"]  = { 1433, 10.0, 72.8 },
+  ["Alynsia"]            = { 1433, 11.2, 71.4 },
+  ["Fritz Fizzle"]       = { 1433, 10.4, 74.6 },
+  ["Daniel Stitchsong"]  = { 1433, 10.0, 72.6 },
+  ["Stondry Darkhammer"] = { 1433, 10.4, 74.6 },
+  ["Kalsey Sanden"]      = { 1433, 10.8, 72.6 },
+}
+
 local function FavorSources(rid)
   local m = DB().MF[rid]
   local vs = m and DB().MV[m[3]]
@@ -95,7 +113,9 @@ local function FavorSources(rid)
   local list = {}
   for _, v in ipairs(vs) do
     if FriendlyVendor(v[3]) then   -- vendeurs de l'autre camp : jamais affiches
-      list[#list + 1] = { name = v[1], zone = ZoneInfo(v[2]), map = 0, src = "MF", fac = v[3], cost = m[1], rank = m[2] }
+      local p = MF_POS[v[1]] or {}
+      list[#list + 1] = { name = v[1], zone = ZoneInfo(v[2]), map = p[1] or 0, x = p[2], y = p[3],
+        src = "MF", fac = v[3], cost = m[1], rank = m[2] }
     end
   end
   return list[1] and list or nil
@@ -242,7 +262,9 @@ end
 -- ── Marqueur sur la carte ─────────────────────────────────────────────────────────────────────────────
 local function SetWaypoint(e)
   if not (e and e.map and e.map > 0 and e.x and e.x > 0) then
-    UIErrorsFrame:AddMessage(L["RECIPES_NO_WAYPOINT"] or "No map marker for this location", 1, 0.3, 0.3)
+    local msg = e and e.inst and (L["RECIPES_NO_WAYPOINT"] or "Inside an instance: no map marker")
+      or (L["RECIPES_NO_POSITION"] or "Position unknown: no map marker")
+    UIErrorsFrame:AddMessage(msg, 1, 0.3, 0.3)
     return
   end
   local x, y = e.x / 100, e.y / 100
@@ -311,20 +333,53 @@ local function EnsurePanel()
   panel.hint = NewText(panel, 9)
   panel.hint:SetTextColor(0.38, 0.38, 0.38)
   panel.rows = {}
+  panel.head = CreateFrame("Button", nil, panel)
+  panel.head:SetPoint("TOPLEFT", PAD + 4, -PAD + 3)
+  panel.head:SetPoint("RIGHT", -PAD, 0)
+  panel.head:SetHeight(13 + 3 + 11 + 6)
   panel:Hide()
   return panel
+end
+
+local function HasMarker(e) return e and e.map and e.map > 0 and e.x and e.x > 0 end
+
+-- Ligne / en-tete cliquable du panneau epingle : clic droit = marqueur sur `self.entry`
+local function HotEnter(self)
+  self.hl:Show()
+  if ns.ShowCursorBadge then ns.ShowCursorBadge(self, "track") end
+end
+local function HotLeave(self)
+  self.hl:Hide()
+  if ns.HideCursorBadge then ns.HideCursorBadge(self) end
+end
+local function HotClick(self, button)
+  if button == "RightButton" and self.entry then SetWaypoint(self.entry) end
+end
+local function MakeHot(b)
+  b:RegisterForClicks("RightButtonUp")
+  b.hl = b:CreateTexture(nil, "BACKGROUND")
+  b.hl:SetTexture(WHITE)
+  b.hl:SetVertexColor(GOLD[1], GOLD[2], GOLD[3], 0.12)
+  b.hl:SetPoint("TOPLEFT", -4, 0)
+  b.hl:SetPoint("BOTTOMRIGHT", 4, 0)
+  b.hl:Hide()
+  b:SetScript("OnEnter", HotEnter)
+  b:SetScript("OnLeave", HotLeave)
+  b:SetScript("OnClick", HotClick)
+  b:EnableMouse(false)
 end
 
 local function Row(i)
   local r = panel.rows[i]
   if r then return r end
-  r = CreateFrame("Frame", nil, panel)
+  r = CreateFrame("Button", nil, panel)
   r:SetHeight(ROW_H)
   r.left = NewText(r, 12)
   r.left:SetPoint("LEFT", 0, 0)
   r.right = NewText(r, 12)
   r.right:SetJustifyH("RIGHT")
   r.right:SetPoint("RIGHT", 0, 0)
+  MakeHot(r)
   panel.rows[i] = r
   return r
 end
@@ -346,7 +401,7 @@ local function SourceLines(rec, main, list, total)
   elseif main.src == "T" then
     -- Tous les maitres du camp du joueur : "Nom - Ville (Zone)", rang a droite
     for _, e in ipairs(list) do
-      lines[#lines + 1] = { e.name .. "|cff8a8a8a - " .. (e.zone or "") .. "|r", RankLabel(e.rank) }
+      lines[#lines + 1] = { e.name .. "|cff8a8a8a - " .. (e.zone or "") .. "|r", RankLabel(e.rank), e = e }
     end
     return lines
   elseif main.src == "V" then
@@ -376,7 +431,7 @@ local function SourceLines(rec, main, list, total)
         left, right = e.name .. "|cff8a8a8a  " .. (e.zone or "") .. "|r", Chance(e.chance)
       end
       local col = e.hostile and { 0.6, 0.35, 0.35 } or { 0.85, 0.85, 0.85 }
-      lines[#lines + 1] = { left, right, col,
+      lines[#lines + 1] = { left, right, col, e = e,
         sep = shown == 1, head = shown == 1 and (L["RECIPES_OTHER_SOURCES"] or "Also:") or nil }
     end
   end
@@ -407,9 +462,17 @@ local function PanelOnUpdate(self, elapsed)
   if RS._Step(self._t) then self:SetScript("OnUpdate", nil) end
 end
 
-local function ShowPanel(owner, rec, main, list, total)
+-- Panneau epingle (clic gauche sur la source) : reste ouvert, ses lignes se survolent, clic droit = marqueur
+local pinned
+local outside = CreateFrame("Frame")
+
+-- `still` : reconstruit sans rejouer l'animation (bascule epingle / libre)
+local function ShowPanel(owner, d, still)
   EnsurePanel()
+  if not panel.head.hl then MakeHot(panel.head) end
+  local rec, main, list, total = d.rec, d.main, d.list, d.total
   panelOwner = owner
+  panel._d = d
   local f = Font()
   panel.title:SetFont(f, 13, "")
   panel.sub:SetFont(f, 11, "")
@@ -424,6 +487,11 @@ local function ShowPanel(owner, rec, main, list, total)
     if main.lvl and main.lvl ~= "" then sub = sub .. "  ·  " .. string.format(L["RECIPES_LEVEL"] or "Level %s", main.lvl) end
   end
   panel.sub:SetText(sub)
+  -- En-tete : marqueur de la source principale (hors maitres, listes ligne par ligne)
+  local headEntry = main.src ~= "T" and HasMarker(main) and main or nil
+  panel.head.entry = headEntry
+  panel.head:EnableMouse(pinned and headEntry and true or false)
+  panel.head.hl:Hide()
   local headW = math.max(panel.title:GetStringWidth(), panel.sub:GetStringWidth())
   local y = -(PAD + 13 + 3 + 11 + 8)
   panel.sep:ClearAllPoints()
@@ -432,6 +500,11 @@ local function ShowPanel(owner, rec, main, list, total)
   y = y - 6
   local lines = SourceLines(rec, main, list, total)
   local n, leftW, rightW = 0, 0, 0
+  local function Hot(r, e)
+    r.entry = HasMarker(e) and e or nil
+    r:EnableMouse(pinned and r.entry and true or false)
+    r.hl:Hide()
+  end
   for _, ln in ipairs(lines) do
     if ln.head then
       n = n + 1
@@ -439,6 +512,7 @@ local function ShowPanel(owner, rec, main, list, total)
       r.left:SetFont(f, 11, ""); r.right:SetFont(f, 11, "")
       r.left:SetText(ln.head); r.left:SetTextColor(0.55, 0.55, 0.55)
       r.right:SetText("")
+      Hot(r, nil)
       y = y - 4
       r._y = y
       y = y - ROW_H
@@ -451,6 +525,7 @@ local function ShowPanel(owner, rec, main, list, total)
     local c = ln[3] or { 0.85, 0.85, 0.85 }
     r.left:SetTextColor(c[1], c[2], c[3])
     r.right:SetTextColor(1, 1, 1)
+    Hot(r, ln.e)
     r._y = y
     y = y - ROW_H
     leftW = math.max(leftW, r.left:GetStringWidth())
@@ -458,19 +533,33 @@ local function ShowPanel(owner, rec, main, list, total)
   end
   for i = n + 1, #panel.rows do panel.rows[i]:Hide() end
   local rowW = leftW + (rightW > 0 and (24 + rightW) or 0)
-  panel.hint:SetText("")
-  local w = math.max(headW, rowW) + PAD * 2 + 4
+  panel.hint:SetText(pinned and (L["RECIPES_HINT_PINNED"] or "Right-click a line: map marker") or "")
+  local hintW = pinned and panel.hint:GetStringWidth() or 0
+  local w = math.max(headW, rowW, hintW) + PAD * 2 + 4
   panel:SetWidth(math.ceil(w))
   for i = 1, n do
     panel.rows[i]:SetWidth(rowW)
     panel.rows[i]:Show()
   end
   panel.hint:ClearAllPoints()
-  panel.hint:SetPoint("TOPLEFT", PAD + 4, y)
+  if pinned then
+    y = y - 4
+    panel.hint:SetPoint("TOPLEFT", PAD + 4, y)
+    y = y - 12
+  else
+    panel.hint:SetPoint("TOPLEFT", PAD + 4, y)
+  end
   panel:SetHeight(math.ceil(-y + PAD - 2))
   panel._n = n
+  panel:EnableMouse(pinned and true or false)
   panel:ClearAllPoints()
   panel:SetPoint("TOPLEFT", owner, "BOTTOMLEFT", -4, -6)
+  if still then
+    panel:SetScript("OnUpdate", nil)
+    RS._Step(10)
+    panel:Show()
+    return
+  end
   panel._t = 0
   panel:SetAlpha(0)
   RS._Step(0)
@@ -478,13 +567,34 @@ local function ShowPanel(owner, rec, main, list, total)
   panel:SetScript("OnUpdate", PanelOnUpdate)
 end
 
+local function SetPinned(on)
+  on = on and true or false
+  if pinned == on then return end
+  pinned = on
+  if on then
+    pcall(outside.RegisterEvent, outside, "GLOBAL_MOUSE_DOWN")
+  else
+    outside:UnregisterAllEvents()
+  end
+end
+
 local function HidePanel(owner)
   if panel and (owner == nil or panelOwner == owner) then
+    SetPinned(false)
     panel:SetScript("OnUpdate", nil)
     panel:Hide()
     panelOwner = nil
   end
 end
+
+-- Clic hors du panneau epingle (et hors de la source) : ferme
+outside:SetScript("OnEvent", function()
+  if not (panel and panel:IsShown()) then SetPinned(false); return end
+  if panel:IsMouseOver() or (panelOwner and panelOwner:IsMouseOver()) then return end
+  local owner = panelOwner
+  HidePanel()
+  if owner and owner.Unhover then owner:Unhover() end
+end)
 
 -- ── Fiche de droite : zone + source sous le nom ───────────────────────────────────────────────────────
 local block
@@ -503,6 +613,7 @@ local function EnsureBlock(form)
   local src = CreateFrame("Button", nil, block)
   src:SetHeight(14)
   src:SetPoint("TOPLEFT", block.zone, "BOTTOMLEFT", 0, -2)
+  src:RegisterForClicks("LeftButtonUp", "RightButtonUp")
   src.text = NewText(src, 12)
   src.text:SetPoint("LEFT", 0, 0)
   src.icon = src:CreateTexture(nil, "ARTWORK")
@@ -515,22 +626,35 @@ local function EnsureBlock(form)
   src.line:SetPoint("TOPLEFT", src.text, "BOTTOMLEFT", 0, -1)
   src.line:SetPoint("TOPRIGHT", src.text, "BOTTOMRIGHT", 0, -1)
   src.line:Hide()
+  function src:Unhover()
+    self.text:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
+    self.line:Hide()
+  end
   src:SetScript("OnEnter", function(self)
     local d = self.data
     if not d then return end
     self.text:SetTextColor(1, 1, 1)
     self.line:SetVertexColor(1, 1, 1, 0.5)
     self.line:Show()
-    ShowPanel(self, d.rec, d.main, d.list, d.total)
-    if ns.ShowCursorBadge and d.main.map and d.main.map > 0 then ns.ShowCursorBadge(self, "track") end
+    if not (pinned and panelOwner == self) then ShowPanel(self, d) end
+    if ns.ShowCursorBadge and HasMarker(d.main) then ns.ShowCursorBadge(self, "track") end
   end)
   src:SetScript("OnLeave", function(self)
-    self.text:SetTextColor(GOLD[1], GOLD[2], GOLD[3])
-    self.line:Hide()
+    if pinned and panelOwner == self then return end   -- liste epinglee : la source reste soulignee
+    self:Unhover()
     HidePanel(self)
   end)
-  src:SetScript("OnClick", function(self)
-    if self.data then SetWaypoint(self.data.main) end
+  src:SetScript("OnClick", function(self, button)
+    local d = self.data
+    if not d then return end
+    if button == "RightButton" then
+      SetWaypoint(d.main)
+    else
+      -- Clic gauche : epingle / libere la liste, pour marquer une autre source
+      SetPinned(not (pinned and panelOwner == self))
+      PlaySound(pinned and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF)
+      ShowPanel(self, d, true)
+    end
   end)
   src:SetScript("OnHide", function(self) HidePanel(self) end)
   block.src = src

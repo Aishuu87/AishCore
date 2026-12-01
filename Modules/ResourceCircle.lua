@@ -3650,6 +3650,28 @@ mw.LAYER = {
 }
 mw.PFX = "secondaryDots_MAELSTROM_ORBS_"
 
+-- Police reellement en place (GetFont) : SetFont peut echouer sans erreur, la FontString garde alors la police de
+-- secours et le glyphe "A" s'affiche brut. Illisible (bouton natif) : supposee en place.
+function mw.FontOK(fs, font)
+  local ok, cur = pcall(fs.GetFont, fs)
+  if not ok or (issecretvalue and issecretvalue(cur)) then return true end
+  if type(cur) ~= "string" then return false end
+  return cur:lower():find(font:match("[^\\/]+$"):lower(), 1, true) ~= nil
+end
+
+-- Prechargement des polices d'orbes des le chargement (FontStrings invisibles gardees) : le premier usage en jeu
+-- ne depend plus du chargement du fichier a ce moment-la.
+mw.preload = {}
+for kind, LY in pairs(mw.LAYER) do
+  local fs = UIParent:CreateFontString(nil, "BACKGROUND")
+  fs:SetFont(ns.FONT_FALLBACK, 12, "")
+  pcall(fs.SetFont, fs, LY.font, 16, "")
+  fs:SetText(LY.glyph)
+  fs:SetAlpha(0)
+  fs:SetPoint("TOPLEFT", UIParent, "BOTTOMRIGHT", 100, -100)
+  mw.preload[kind] = fs
+end
+
 -- Reglages de la page Cercle (section Armes du Maelstrom)
 function mw.Cfg()
   local cfg = ns.GetCfg("resourceCircle") or {}
@@ -3674,15 +3696,17 @@ function mw.Cfg()
   }
 end
 
--- Paliers de l'orbe i (vide sous i, l'orbe 1 des que l'aura existe) + police / couleur (hors combat seulement)
-function mw.StyleLayer(kind, i, px, c)
+-- Paliers de l'orbe i (vide sous i, l'orbe 1 des que l'aura existe) + police / couleur (hors combat seulement,
+-- sauf force = init du bouton, FontString neuve). Retourne false si la police n'a pas pris (a retenter).
+function mw.StyleLayer(kind, i, px, c, force)
   local n = mw.layers[kind][i]
-  if not (n and n.fmt) then return end
+  if not (n and n.fmt) then return true end
   local LY = mw.LAYER[kind]
   local down = Enum.NumericRuleFormatRounding.Down
   local num = (mw.mode == "num")
   local fs = n.fs
-  if fs and not InCombatLockdown() then
+  local styled = true
+  if fs and (force or not InCombatLockdown()) then
     local col = LY.glow and c.glowColor or c.color
     -- disques = 90 % de l'em (marge anti-rognage) : taille compensee ; glow = glowSize x diametre de l'orbe
     local em = LY.glow and (px * c.glowSize / 0.9) or (px / 0.9)
@@ -3690,8 +3714,12 @@ function mw.StyleLayer(kind, i, px, c)
       pcall(fs.SetFont, fs, ns.FONT_FALLBACK, 14, "OUTLINE"); pcall(fs.SetTextColor, fs, 1, 1, 1, 1)
     else
       local okF, set = pcall(fs.SetFont, fs, LY.font, math.max(4, math.floor(em + 0.5)), "")
-      if not (okF and set ~= false) then mw.nativeErr = "police " .. kind .. " absente (relancer le jeu)" end
-      pcall(fs.SetTextColor, fs, col[1], col[2], col[3], 1)   -- opacite : portee par le conteneur (SyncNative)
+      if not (okF and set ~= false and mw.FontOK(fs, LY.font)) then
+        styled = false
+        mw.nativeErr = "police " .. kind .. " non appliquee"
+      end
+      -- opacite : portee par le conteneur (SyncNative) ; police ratee : glyphe brut masque jusqu'a la reprise
+      pcall(fs.SetTextColor, fs, col[1], col[2], col[3], styled and 1 or 0)
     end
   end
   local bp
@@ -3703,13 +3731,19 @@ function mw.StyleLayer(kind, i, px, c)
   end
   local ok, err = pcall(n.fmt.SetBreakpoints, n.fmt, bp)
   if not ok then mw.nativeErr = "paliers: " .. tostring(err) end
+  return styled
 end
 
 -- Bouton d'aura natif (tooltip au survol) : survolable seulement quand son conteneur est visible (alpha > 0),
 -- sinon le cercle masque laisse une zone invisible qui affiche le tooltip. t = { btn, mouse }.
+-- Souris coupee sous le curseur : pas de OnLeave, le tooltip resterait affiche -> masque ici.
 function ns.SetAuraBtnMouse(t, on)
   if not (t and t.btn) or t.mouse == on then return end
   if pcall(t.btn.EnableMouse, t.btn, on) then t.mouse = on end
+  if not on then
+    local okO, owned = pcall(GameTooltip.IsOwned, GameTooltip, t.btn)
+    if okO and owned == true then GameTooltip:Hide() end
+  end
 end
 
 function mw.CreateLayer(kind, i)
@@ -3757,7 +3791,8 @@ function mw.CreateLayer(kind, i)
           n.mouse = nil
           ns.SetAuraBtnMouse(n, (n.a or 0) > 0)
           n.sig = nil
-          mw.StyleLayer(kind, i, n.px or 16, mw.Cfg())
+          -- force : bouton parfois initialise en combat (1er stack) ; sinon glyphe "A" brut jusqu'au /reload
+          mw.StyleLayer(kind, i, n.px or 16, mw.Cfg(), true)
           btn:SetApplicationCount(fs, { formatter = n.fmt })
         end)
         if not okB then mw.nativeErr = "init: " .. tostring(errB) end
@@ -3816,8 +3851,8 @@ function mw.SyncNative(visible)
         end
         local px = math.max(4, math.floor((f:GetWidth() or 16) + 0.5))
         if styleSig and (n.px ~= px or n.sig ~= styleSig) then
-          n.px, n.sig = px, styleSig
-          mw.StyleLayer(kind, i, px, c)
+          n.px = px
+          if mw.StyleLayer(kind, i, px, c) then n.sig = styleSig end   -- police ratee : retentee au tick suivant
         end
         if n.a ~= la then n.a = la; n.c:SetAlpha(la) end
         ns.SetAuraBtnMouse(n, la > 0)
@@ -3862,10 +3897,17 @@ function mw.FrameLayer(f, kind, px, c, show)
     local LY = mw.LAYER[kind]
     local em = (kind == "glow") and (px * c.glowSize / 0.9) or (px / 0.9)
     local size = math.max(4, math.floor(em + 0.5))
-    if g._size ~= size then g._size = size; pcall(g.SetFont, g, LY.font, size, "") end
+    -- police verifiee a chaque tick (GetFont) : ratee, le glyphe "A" brut reste masque et la pose est retentee
+    local fontOK = g._size == size and mw.FontOK(g, LY.font)
+    if not fontOK then
+      local okF, set = pcall(g.SetFont, g, LY.font, size, "")
+      fontOK = okF and set ~= false and mw.FontOK(g, LY.font)
+      g._size = fontOK and size or nil
+      if fontOK then g:SetText(LY.glyph) end   -- rendu refait avec la bonne police
+    end
     local col = (kind == "glow") and c.glowColor or c.color
     g:SetTextColor(col[1], col[2], col[3], 1)
-    g:SetAlpha(((kind == "glow") and (col[4] or 0.85) or (col[4] or 1)) * (f:GetAlpha() or 1))
+    g:SetAlpha(fontOK and (((kind == "glow") and (col[4] or 0.85) or (col[4] or 1)) * (f:GetAlpha() or 1)) or 0)
   end
   g:SetShown(show)
 end
