@@ -1247,6 +1247,8 @@ ns.Defaults = {
     hideInCombat = false, alpha = 1, mouseover = false, mouseoverAlpha = 0,
     -- sacs de Blizzard : "always" / "never" / "hover" ; bagsAlpha, bagsMouseoverAlpha (hors survol)
     bagsVis = "always", bagsAlpha = 1, bagsMouseoverAlpha = 0,
+    -- oeil des files (Retail) quand la barre Blizzard est cachee : taille ; position queuePoint/X/Y sauvee au deplacement
+    queueScale = 0.7,
     clockEnabled = true, clockPos = "center", clock24 = true, clockBlink = true, clockServer = false,
     clockFont = "Fonts\\2002.TTF", clockOutline = "OUTLINE", clockSize = 22, clockColor = { 0.95, 0.78, 0.4, 1 }, clockThemed = true,
   },

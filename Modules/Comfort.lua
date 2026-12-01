@@ -15,7 +15,8 @@ local CVAR_TOGGLES = {
   { key = "sharpen",       cvar = "ResampleAlwaysSharpen", on = 1,   off = 0   },
   -- off = nil : valeur par defaut du jeu, lue a l'application (C_CVar.GetCVarDefault)
   { key = "objFade",       cvar = "lodObjectFadeScale",    on = 200, min = 50, max = 400, step = 10 },
-  { key = "objCull",       cvar = "lodObjectCullSize",     on = 8,   min = 0, max = 100, step = 1 },
+  -- invert : curseur inverse (valeur basse = plus de details, a droite comme les autres)
+  { key = "objCull",       cvar = "lodObjectCullSize",     on = 8,   min = 0, max = 100, step = 1, invert = true },
   { key = "terrainLod",    cvar = "terrainLodDist",        on = 1000, min = 100, max = 1000, step = 50 },
   { key = "reflection",    cvar = "reflectionMode",        on = 3,   off = 1,   min = 0, max = 3, step = 1 },
   { key = "weather",       cvar = "weatherDensity",        on = 3,   off = 1,   min = 0, max = 3, step = 1 },
@@ -585,7 +586,7 @@ end
 function Comfort.GetRange(key)
   local t = TOGGLE_BY_KEY[key]
   if not t or not (t.min or t.values) then return nil end
-  return { min = t.min, max = t.max, step = t.step, values = t.values }
+  return { min = t.min, max = t.max, step = t.step, values = t.values, invert = t.invert }
 end
 
 -- CVar connu de ce client ? (sinon l'option n'est pas proposee)
@@ -621,11 +622,15 @@ local function AnyMenuOpen()
 end
 
 -- Le menu s'ouvre sous le curseur : ancre au bouton de pistage, il resterait a l'ancienne place d'une minimap deplacee.
+-- Il deborde vers le centre de l'ecran : un menu qui sortirait par le bas serait rejete en haut a droite par le jeu.
 local function CursorAnchor()
   if not (_G.AnchorUtil and AnchorUtil.CreateAnchor) then return nil end
   local x, y = GetCursorPosition()
   local s = UIParent:GetEffectiveScale()
-  return AnchorUtil.CreateAnchor("TOPLEFT", UIParent, "BOTTOMLEFT", x / s, y / s)
+  x, y = x / s, y / s
+  local v = (y < UIParent:GetHeight() / 2) and "BOTTOM" or "TOP"
+  local h = (x > UIParent:GetWidth() / 2) and "RIGHT" or "LEFT"
+  return AnchorUtil.CreateAnchor(v .. h, UIParent, "BOTTOMLEFT", x, y)
 end
 
 local function OpenTrackingMenu()

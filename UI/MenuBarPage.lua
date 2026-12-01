@@ -149,6 +149,13 @@ function ns.BuildMenuBarPage(container, W, NewLayout)
   local cbEnable = ctx:TitleToggle(Bind(SW.CreateCheckbox(container, L["MENUBAR_ENABLE"], L["SETTINGS_CAT_MENU_BAR_TT"], W2), "enabled", "bool"), pin)
   local cbHideBlizz = Bind(SW.CreateCheckbox(container, L["MENUBAR_HIDE_BLIZZARD"], L["MENUBAR_HIDE_BLIZZARD_TT"], W2), "hideBlizzard", "bool")
   ctx:Add(cbHideBlizz)
+  -- Oeil des files (Retail, enfant de la barre Blizzard) : taille quand la barre est cachee ; deplacable au clic gauche
+  if _G.QueueStatusButton and _G.MicroMenuContainer then
+    local slQueue = Bind(SW.CreateSlider(container, L["MENUBAR_QUEUE_SCALE"], 0.3, 1.5, 0.05, W2), "queueScale", "number")
+    slQueue.tooltipText = L["MENUBAR_QUEUE_SCALE_TT"]
+    ctx:Add(slQueue)
+    ctx:Depends(cbHideBlizz, { slQueue })
+  end
 
   local dragBtn = SW.CreateActionBtn(container, L["MENUBAR_MOVE"], W2)
   local function RefreshDragBtn()

@@ -1046,6 +1046,60 @@ local function HideBlizzard(on)
     mc:SetParent(mc._aishParent)
     mc._aishParent = nil
   end
+  -- Oeil des files (Retail) : enfant de MicroMenuContainer, il disparaitrait avec lui.
+  -- Sorti sous UIParent tant que la barre est cachee : taille reglable, deplacable a la souris.
+  local qb = _G.QueueStatusButton
+  if not qb then return end
+  if on then
+    if qb:GetParent() == mc then
+      qb._aishParent, qb._aishScale = mc, qb:GetScale()
+      qb:SetParent(UIParent)
+    end
+    if not qb._aishDrag then
+      qb._aishDrag = true
+      qb:SetMovable(true)
+      qb:SetClampedToScreen(true)
+      qb:RegisterForDrag("LeftButton")
+      qb:HookScript("OnDragStart", function(self)
+        if self._aishParent and not InCombatLockdown() then self._aishMoving = true; self:StartMoving() end
+      end)
+      qb:HookScript("OnDragStop", function(self)
+        if not self._aishMoving then return end
+        self._aishMoving = nil
+        self:StopMovingOrSizing()
+        local point, _, relativePoint, x, y = self:GetPoint(1)
+        local c, sc = Cfg(), self:GetScale()   -- decalages sauves en unites d'UIParent (independants de la taille)
+        c.queuePoint, c.queueRelPoint, c.queueX, c.queueY = point, relativePoint, x * sc, y * sc
+      end)
+      -- Blizzard re-ancre l'oeil sur la barre de menu : position sauvegardee reappliquee
+      if qb.UpdatePosition then
+        hooksecurefunc(qb, "UpdatePosition", function(self)
+          if self._aishParent and self.AishPlace then self:AishPlace() end
+        end)
+      end
+      qb.AishPlace = function(self)
+        local c = Cfg()
+        local sc = c.queueScale or 0.7
+        if not c.queuePoint then   -- 1re fois : position actuelle figee (centre, unites d'UIParent)
+          local cx, cy = self:GetCenter()
+          if cx then
+            local k = self:GetEffectiveScale() / UIParent:GetEffectiveScale()
+            c.queuePoint, c.queueRelPoint, c.queueX, c.queueY = "CENTER", "BOTTOMLEFT", cx * k, cy * k
+          end
+        end
+        self:SetScale(sc)
+        if c.queuePoint then
+          self:ClearAllPoints()
+          self:SetPoint(c.queuePoint, UIParent, c.queueRelPoint or c.queuePoint, (c.queueX or 0) / sc, (c.queueY or 0) / sc)
+        end
+      end
+    end
+    qb:AishPlace()
+  elseif qb._aishParent and qb:GetParent() == UIParent then
+    qb:SetParent(qb._aishParent)
+    qb:SetScale(qb._aishScale or 1)
+    qb._aishParent, qb._aishScale = nil, nil
+  end
 end
 
 -- Sacs de Blizzard (section Sacs) : jamais (reparentes sous un cadre cache), toujours ou au survol, avec opacite.

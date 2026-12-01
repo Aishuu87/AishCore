@@ -8,6 +8,19 @@ local addonName, ns = ...
 
 ns.PatchNotes = {
   {
+    version = "4.8.11", date = "2026-12-01",
+    lines = {
+      { k = "h", link = { page = "comfortQoL" }, t = "Unlearned Recipes", fr = "Recettes inconnues" },
+      { k = "li", lvl = 1, link = { page = "comfortQoL" }, t = "Many recipes (new on Forever) now correctly show their source.", fr = "De nombreuses recettes (nouvelles sur Forever) affichent désormais correctement leur source." },
+      { k = "h", t = "Fixes", fr = "Correctifs" },
+      { k = "li", lvl = 1, link = { page = "menuBar" }, t = "[Retail] FIX: The Group Finder icon (green eye) was hidden as soon as the Blizzard menu bar was hidden with AishCore. It shows correctly again.", fr = "[Retail] FIX : L’icone de recherche de groupe (oeil vert) était cachée dès que la microbarre menu de Blizzard était cachée avec l’AishCore. Elle s’affiche de nouveau correctement." },
+      { k = "li", lvl = 1, link = { page = "menuBar" }, t = "[Retail] A new option \"Queue eye size\" sets the size of the eye.", fr = "[Retail] Un nouvelle option permet de régler la taille de l’oeil." },
+      { k = "li", lvl = 1, link = { page = "menuBar" }, t = "[Retail] The eye icon can be dragged and moved.", fr = "[Retail] L’icone de l’oeil peut être glissée et déplacée." },
+      { k = "li", lvl = 1, link = { page = "comfortQoL" }, t = "FIX: If the minimap was placed too low on the screen, the right-click menu opened in the top-right corner of the screen.", fr = "FIX : Si la minimap était placée trop en bas de l’écran, le menu ouvert avec le clic droit s’ouvrait dans le coin supérieur droit de l’écran." },
+      { k = "li", lvl = 1, link = { page = "comfortRender" }, t = "The \"Distant objects\" option (Extras > Graphics rendering) was inverted: the lower the value, the more details. The slider is now reversed.", fr = "L’option “Objets Lointains” (Extras > Rendu Graphique) était inversée : plus la valeur est basse, plus nombreux sont les détails." },
+    },
+  },
+  {
     version = "4.8.10", date = "2026-11-30",
     lines = {
       { k = "h", t = "Fixes", fr = "Correctifs" },

@@ -13568,6 +13568,7 @@ function Build.MiniCVarSlider(container, W, key, r)
   sl:SetObeyStepOnDrag(true)
   local function ToValue(p)
     if vals then return vals[math.max(1, math.min(#vals, math.floor(p + 0.5)))] end
+    if r.invert then p = minV + maxV - p end
     return math.floor(p / step + 0.5) * step
   end
   local function Txt(v) lbl:SetText(string.format(L["SETTINGS_COMFORT_VALUE"], tostring(v))) end
@@ -13576,6 +13577,8 @@ function Build.MiniCVarSlider(container, W, key, r)
   if vals then
     p0 = 1
     for i, v in ipairs(vals) do if v <= v0 then p0 = i end end
+  elseif r.invert then
+    p0 = minV + maxV - v0
   end
   sl:SetValue(p0); Txt(v0)
   sl:SetScript("OnValueChanged", function(_, p)

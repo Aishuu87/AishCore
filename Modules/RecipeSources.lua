@@ -121,6 +121,40 @@ local function TrainerSources(rid)
   return list, need
 end
 
+-- Recettes absentes de pfQuest (nouvelles de Forever) : sources lues sur playfulls (P). PNJ reconnu dans pfQuest :
+-- son entite (nom traduit, position) ; sinon nom anglais et zone seulement. Vendeur de son camp, butin, quete, reputation.
+local function PageSources(rid)
+  local p = DB().P and DB().P[rid]
+  if not p then return nil end
+  local vend, drops, rest = {}, {}, {}
+  for _, s in ipairs(p) do
+    local kind, uid, name, zone, extra = s[1], s[2], s[3], s[4], s[5]
+    local e = uid and uid > 0 and Entity("U", uid) or nil
+    if not e then e = { name = name, map = 0 } end
+    if not e.zone or e.zone == "" then e.zone = ZoneInfo(zone) end
+    if kind == "V" then
+      e.src = "V"
+      if extra and extra ~= "" then e.fac = extra end
+      if FriendlyVendor(e.fac) then vend[#vend + 1] = e end   -- vendeurs de l'autre camp : jamais affiches
+    elseif kind == "D" then
+      e.src, e.chance = "U", extra
+      drops[#drops + 1] = e
+    elseif kind == "Q" then
+      e.src, e.name = "Q", L["RECIPES_SRC_QUEST"] or "Quest"
+      rest[#rest + 1] = e
+    elseif kind == "R" then
+      e.src = "R"
+      rest[#rest + 1] = e
+    end
+  end
+  table.sort(drops, function(a, b) return (a.chance or 0) > (b.chance or 0) end)
+  local list = {}
+  for _, t in ipairs({ vend, drops, rest }) do
+    for _, e in ipairs(t) do list[#list + 1] = e end
+  end
+  return list[1] and list or nil
+end
+
 -- Sources d'une recette, la principale en tete : vendeur de sa faction, sinon le meilleur taux de drop
 local function Sources(rec, rid)
   local list = {}
@@ -196,6 +230,8 @@ local function CurrencyIcon()
 end
 
 local function SourceLabel(e)
+  if e.src == "Q" then return L["RECIPES_SRC_QUEST"] or "Quest" end
+  if e.src == "R" then return L["RECIPES_SRC_REP"] or "Reputation" end
   if e.src == "V" then return L["RECIPES_SRC_VENDOR"] or "Vendor" end
   if e.src == "MF" then return L["RECIPES_SRC_MF"] or "Merchant's Favor vendor" end
   if e.src == "T" then return L["RECIPES_SRC_TRAINER"] or "Profession trainer" end
@@ -304,6 +340,9 @@ local function SourceLines(rec, main, list, total)
       lines[#lines + 1] = { string.format(L["RECIPES_REP"] or "Requires %s with %s", standing, FactionName(DB().MFF)),
         nil, { 1, 0.55, 0.3 } }
     end
+  elseif main.src == "Q" or main.src == "R" then
+    local rep = RepText(rec)
+    if rep then lines[#lines + 1] = { rep, nil, { 1, 0.55, 0.3 } } end
   elseif main.src == "T" then
     -- Tous les maitres du camp du joueur : "Nom - Ville (Zone)", rang a droite
     for _, e in ipairs(list) do
@@ -331,7 +370,7 @@ local function SourceLines(rec, main, list, total)
       local left, right
       if e.src == "T" then
         left, right = e.name .. "|cff8a8a8a - " .. (e.zone or "") .. "|r", RankLabel(e.rank)
-      elseif e.src == "V" or e.src == "MF" then
+      elseif e.src == "V" or e.src == "MF" or e.src == "Q" or e.src == "R" then
         left, right = e.name, e.zone or ""
       else
         left, right = e.name .. "|cff8a8a8a  " .. (e.zone or "") .. "|r", Chance(e.chance)
@@ -515,7 +554,7 @@ local function CachedSources(rid, rec)
   if not c then
     local list, total = {}, 0
     if rec then list, total = Sources(rec, rid) end
-    if not list[1] then list = FavorSources(rid) or TrainerSources(rid) or {}; total = #list end
+    if not list[1] then list = FavorSources(rid) or PageSources(rid) or TrainerSources(rid) or {}; total = #list end
     rec = rec or { 0, 0, 0, 0 }
     c = { list = list, total = total, data = list[1] and { rec = rec, main = list[1], list = list, total = total } }
     srcCache[rid] = c

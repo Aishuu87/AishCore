@@ -1,5 +1,17 @@
 # AishCore
 
+## [v4.8.11](https://github.com/Aishuu87/AishCore/tree/v4.8.11) (2026-12-01)
+
+### Unlearned Recipes
+- Many recipes (new on Forever) now correctly show their source.
+
+### Fixes
+- 🌀FIX: The Group Finder icon (green eye) was hidden as soon as the Blizzard menu bar was hidden with AishCore. It shows correctly again.
+- 🌀A new option "Queue eye size" sets the size of the eye.
+- 🌀The eye icon can be dragged and moved.
+- FIX: If the minimap was placed too low on the screen, the right-click menu opened in the top-right corner of the screen.
+- The "Distant objects" option (Extras > Graphics rendering) was inverted: the lower the value, the more details. The slider is now reversed.
+
 ## [v4.8.10](https://github.com/Aishuu87/AishCore/tree/v4.8.10) (2026-11-30)
 
 ### Fixes
