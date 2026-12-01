@@ -100,7 +100,8 @@ end
 -- UNIT_AURA incremental : aura du sac ajoutee / retiree d'apres updateInfo, sans relire tous les buffs (une table par
 -- buff a chaque changement d'aura). nil = lecture complete necessaire.
 function Bag.FromUpdate(info)
-  if type(info) ~= "table" or info.isFullUpdate or (issecretvalue and issecretvalue(info)) then return nil end
+  if type(info) ~= "table" or (issecretvalue and (issecretvalue(info) or issecretvalue(info.isFullUpdate)))
+    or info.isFullUpdate then return nil end
   if Bag.on then
     if not Bag.inst then return nil end
     for _, id in ipairs(info.removedAuraInstanceIDs or {}) do

@@ -8,6 +8,14 @@ local addonName, ns = ...
 
 ns.PatchNotes = {
   {
+    version = "4.8.13", date = "2026-12-01",
+    lines = {
+      { k = "h", t = "Fixes", fr = "Correctifs" },
+      { k = "li", lvl = 1, link = { page = "chat" }, t = "FIX: Lua errors from the Chat module in instances.", fr = "FIX : Erreurs LUA liées au module de Tchat en instance." },
+      { k = "li", lvl = 1, link = { page = "wellFed" }, t = "FIX: Lua errors from the Well Fed Circle module in instances.", fr = "FIX : Erreurs LUA liées au module de Cercle Bien Nourri en instance." },
+    },
+  },
+  {
     version = "4.8.12", date = "2026-12-01",
     lines = {
       { k = "h", t = "General", fr = "Général" },

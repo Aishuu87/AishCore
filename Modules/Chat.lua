@@ -18,7 +18,14 @@ local WHITE = "Interface\\Buttons\\WHITE8x8"
 local S = setmetatable({}, { __mode = "k" })   -- etat par ChatFrame (jamais de champ sur leurs frames)
 local applied = false                         -- habillage pose au moins une fois (retour arriere : /reload)
 
-local function Secret(v) return ns.IsSecret and ns.IsSecret(v) or false end
+-- Vrai si l'une des valeurs est secrete (GetPoint : point, cadre, x, y peuvent l'etre tous)
+local function Secret(...)
+  if not ns.IsSecret then return false end
+  for i = 1, select("#", ...) do
+    if ns.IsSecret((select(i, ...))) then return true end
+  end
+  return false
+end
 local function Cfg() return ns.GetCfg("chat") or {} end
 local function On() return Cfg().enabled == true end
 Chat.Cfg = Cfg
@@ -329,7 +336,7 @@ function PlaceEditBox(cf, st, c)
     st.ebPts = {}
     for i = 1, eb:GetNumPoints() do
       local p, rel, rp, x, y = eb:GetPoint(i)
-      if Secret(x) or Secret(y) then st.ebPts = nil; return end
+      if Secret(p, rel, rp, x, y) then st.ebPts = nil; return end
       st.ebPts[i] = { p, rel, rp, x or 0, y or 0 }
     end
   end
@@ -353,7 +360,7 @@ function PlaceEditBox(cf, st, c)
   for i = 1, same and #want or 0 do
     local p, rel, rp, x, y = eb:GetPoint(i)
     local w = want[i]
-    if Secret(x) or Secret(y) or p ~= w[1] or rel ~= w[2] or rp ~= w[3] or math.abs((x or 0) - w[4]) > 0.5
+    if Secret(p, rel, rp, x, y) or p ~= w[1] or rel ~= w[2] or rp ~= w[3] or math.abs((x or 0) - w[4]) > 0.5
       or math.abs((y or 0) - w[5]) > 0.5 then same = false end
   end
   if same then return end
@@ -1099,9 +1106,9 @@ function Anim.Ours(st, obj, p)
   local w = st.wr and st.wr[obj] and st.wr[obj][p]
   if not w then return true end   -- jamais ecrite : encore celle lue au depart
   for i = 1, obj:GetNumPoints() do
-    local cp, rel, _, x, y = obj:GetPoint(i)
+    local cp, rel, rp, x, y = obj:GetPoint(i)
+    if Secret(cp, rel, rp, x, y) then return false end
     if cp == p then
-      if Secret(x) or Secret(y) then return false end
       return rel == w[1] and math.abs((x or 0) - w[2]) < 0.01 and math.abs((y or 0) - w[3]) < 0.01
     end
   end
@@ -1172,7 +1179,7 @@ local function PushPoints(cf)
   for _, l in ipairs(lines) do
     for i = 1, l:GetNumPoints() do
       local p, rel, rp, x, y = l:GetPoint(i)
-      if Secret(x) or Secret(y) then return nil end
+      if Secret(p, rel, rp, x, y) then return nil end
       if not isLine[rel] then out[#out + 1] = { l, p, rel, rp, x or 0, y or 0 } end
     end
   end
@@ -1203,14 +1210,14 @@ function Anim.StartSlide(cf, st, off, dur)
   local own, deps = {}, {}
   for i = 1, line:GetNumPoints() do
     local p, rel, rp, x, y = line:GetPoint(i)
-    if Secret(x) or Secret(y) then return end
+    if Secret(p, rel, rp, x, y) then return end
     own[#own + 1] = { line, p, rel, rp, x or 0, y or 0, ext = not isLine[rel] }
   end
   local function Scan(obj)
     if not obj then return end
     for i = 1, obj:GetNumPoints() do
       local p, rel, rp, x, y = obj:GetPoint(i)
-      if rel == line and not (Secret(x) or Secret(y)) then deps[#deps + 1] = { obj, p, rel, rp, x or 0, y or 0 } end
+      if not Secret(p, rel, rp, x, y) and rel == line then deps[#deps + 1] = { obj, p, rel, rp, x or 0, y or 0 } end
     end
   end
   for _, l in ipairs(lines) do if l ~= line then Scan(l) end end

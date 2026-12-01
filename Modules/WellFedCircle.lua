@@ -887,6 +887,8 @@ function WellFedCircle.Refresh(updateInfo)
     WellFedCircle._eating = nil
     return
   end
+  -- updateInfo secret (instance, combat) : illisible, traite comme une mise a jour complete
+  if updateInfo and ns.IsSecret and ns.IsSecret(updateInfo.isFullUpdate) then updateInfo = nil end
   if updateInfo and WellFedCircle._eating == false and not updateInfo.isFullUpdate then
     local ok, adds = pcall(AddsMealAura, updateInfo)
     if ok and not adds then return end

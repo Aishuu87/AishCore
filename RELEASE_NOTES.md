@@ -1,5 +1,11 @@
 # AishCore
 
+## [v4.8.13](https://github.com/Aishuu87/AishCore/tree/v4.8.13) (2026-12-01)
+
+### Fixes
+- FIX: Lua errors from the Chat module in instances.
+- FIX: Lua errors from the Well Fed Circle module in instances.
+
 ## [v4.8.12](https://github.com/Aishuu87/AishCore/tree/v4.8.12) (2026-12-01)
 
 ### General
