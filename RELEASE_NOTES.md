@@ -1,5 +1,13 @@
 # AishCore
 
+## [v4.8.14](https://github.com/Aishuu87/AishCore/tree/v4.8.14) (2026-12-02)
+
+### Chat
+- FIX: Many small bugs in instances.
+
+### Action Bars
+- Page changes are now blocked and can no longer happen by accident.
+
 ## [v4.8.13](https://github.com/Aishuu87/AishCore/tree/v4.8.13) (2026-12-01)
 
 ### Fixes

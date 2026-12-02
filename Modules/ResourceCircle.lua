@@ -3737,12 +3737,23 @@ end
 -- Bouton d'aura natif (tooltip au survol) : survolable seulement quand son conteneur est visible (alpha > 0),
 -- sinon le cercle masque laisse une zone invisible qui affiche le tooltip. t = { btn, mouse }.
 -- Souris coupee sous le curseur : pas de OnLeave, le tooltip resterait affiche -> masque ici.
+-- Tooltip natif (Blizzard) : regle "tooltip d'aura en combat seulement avec ALT" (Barre de rotation ou module
+-- Auras) appliquee par la souris du bouton.
+local function AltCombatBlocks()
+  if not UnitAffectingCombat("player") or IsAltKeyDown() then return false end
+  local pb = ns.GetCfg("priorityBar")
+  local adb = ns.Auras and ns.Auras.db
+  return (pb and pb.tooltipAltCombatOnly) or (adb and adb.tooltipAltCombatOnly) or false
+end
+
 function ns.SetAuraBtnMouse(t, on)
+  if on and AltCombatBlocks() then on = false end
   if not (t and t.btn) or t.mouse == on then return end
   if pcall(t.btn.EnableMouse, t.btn, on) then t.mouse = on end
   if not on then
-    local okO, owned = pcall(GameTooltip.IsOwned, GameTooltip, t.btn)
-    if okO and owned == true then GameTooltip:Hide() end
+    -- IsOwned peut etre secret : proprietaire compare aussi (sinon tooltip fige qui suit le curseur)
+    local okO, owner = pcall(GameTooltip.GetOwner, GameTooltip)
+    if okO and not (issecretvalue and issecretvalue(owner)) and owner == t.btn then GameTooltip:Hide() end
   end
 end
 
@@ -3789,7 +3800,7 @@ function mw.CreateLayer(kind, i)
           fs:SetPoint("CENTER", btn, "CENTER", 0, 0)
           n.btn, n.fs = btn, fs
           n.mouse = nil
-          ns.SetAuraBtnMouse(n, (n.a or 0) > 0)
+          ns.SetAuraBtnMouse(n, (n.a or 0) > 0 and not mw.LAYER[kind].glow)
           n.sig = nil
           -- force : bouton parfois initialise en combat (1er stack) ; sinon glyphe "A" brut jusqu'au /reload
           mw.StyleLayer(kind, i, n.px or 16, mw.Cfg(), true)
@@ -3855,7 +3866,17 @@ function mw.SyncNative(visible)
           if mw.StyleLayer(kind, i, px, c) then n.sig = styleSig end   -- police ratee : retentee au tick suivant
         end
         if n.a ~= la then n.a = la; n.c:SetAlpha(la) end
-        ns.SetAuraBtnMouse(n, la > 0)
+        -- Bouton recolle au centre de l'orbe, a sa taille : la mise en page du conteneur le deplace (zone de tooltip
+        -- loin au-dessus des orbes). Lueur : decorative, jamais survolable.
+        if n.btn then
+          pcall(function()
+            n.btn:ClearAllPoints()
+            n.btn:SetPoint("CENTER", n.c, "CENTER", 0, 0)
+            n.btn:SetSize(px, px)
+          end)
+        end
+        -- Survolable seulement si l'orbe est allumee (sans le buff : tooltip fige de la derniere aura)
+        ns.SetAuraBtnMouse(n, la > 0 and not LY.glow and i <= (mw.count or 0))
       end
     end
   end

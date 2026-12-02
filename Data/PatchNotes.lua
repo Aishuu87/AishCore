@@ -8,6 +8,15 @@ local addonName, ns = ...
 
 ns.PatchNotes = {
   {
+    version = "4.8.14", date = "2026-12-02",
+    lines = {
+      { k = "h", link = { page = "chat" }, t = "Chat", fr = "Tchat" },
+      { k = "li", lvl = 1, link = { page = "chat" }, t = "FIX: Many small bugs in instances.", fr = "FIX : Nombreux petits bugs en instance" },
+      { k = "h", link = { page = "actionBars" }, t = "Action Bars", fr = "Barres d’actions" },
+      { k = "li", lvl = 1, link = { page = "actionBars" }, t = "Page changes are now blocked and can no longer happen by accident.", fr = "Les changements de pagination sont désormais bloqués et ne pourront plus se produire par erreur." },
+    },
+  },
+  {
     version = "4.8.13", date = "2026-12-01",
     lines = {
       { k = "h", t = "Fixes", fr = "Correctifs" },

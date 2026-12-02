@@ -638,6 +638,17 @@ do
 end
 Chat._Linkify = Linkify
 
+-- Haut du masque des ombres : au haut de la zone de texte (+ demi-interligne) si cut, sinon loin au-dessus
+function Chat.SetShadowClip(st, cut)
+  local m = st.shMask
+  if not m or st.shTop == cut then return end
+  st.shTop = cut
+  local area = st.shArea
+  m:ClearAllPoints()
+  m:SetPoint("BOTTOMLEFT", area, "BOTTOMLEFT", -600, -400)
+  m:SetPoint("TOPRIGHT", area, "TOPRIGHT", 600, cut and ((st.geo and st.geo.half) or 1) or 400)
+end
+
 function Chat.EnsureLayer(cf, st)
   if st.layer then st.layer:Show(); return st.layer end
   local f = CreateFrame("Frame", nil, cf)
@@ -650,6 +661,13 @@ function Chat.EnsureLayer(cf, st)
   -- d'UpdateLines ne suffit pas : en instance la geometrie est secrete, les heures des lignes cachees au-dessus
   -- du tchat s'affichaient alors seules.
   local area = cf.FontStringContainer or cf
+  -- Ombres coupees de meme, au haut de la zone de texte, seulement quand la geometrie des lignes est secrete
+  -- (instance) : les lignes cachees au-dessus du tchat y gardaient leur ombre (cf. Chat.SetShadowClip). Masque
+  -- par texture, pas de cadre SetClipsChildren : en instance il faisait disparaitre le fond de la barre d'onglets.
+  local m = f:CreateMaskTexture()
+  m:SetTexture("Interface\\Buttons\\WHITE8x8", "CLAMPTOBLACKADDITIVE", "CLAMPTOBLACKADDITIVE")
+  st.shMask, st.shTop, st.shArea = m, nil, area
+  Chat.SetShadowClip(st, false)
   local clip = CreateFrame("Frame", nil, f)
   clip:SetPoint("TOPLEFT", area, "TOPLEFT", -400, 0)
   clip:SetPoint("BOTTOMRIGHT", area, "BOTTOMRIGHT", 0, 0)
@@ -675,11 +693,12 @@ end
 do
 local CAP_TEX = "Interface\\AddOns\\AishCore\\Media\\UI\\ChatShadowCap.tga"
 local CAP_KEYS = { "l", "m", "r" }
-local function NewCap(parent)
+local function NewCap(parent, mask)
   local cap = {}
   for _, k in ipairs(CAP_KEYS) do
     local t = parent:CreateTexture(nil, "BACKGROUND")
     t:SetTexture(CAP_TEX)
+    if mask then t:AddMaskTexture(mask) end
     t:Hide()
     cap[k] = t
   end
@@ -722,12 +741,12 @@ end
 Chat._NewCap, Chat._SetCap = NewCap, SetCap
 -- Bandes de chaque ligne : opacite = ecart avec la ligne voisine (au-dessus / en dessous), donc continu pendant le
 -- fondu ligne par ligne (une ligne pleine sous des lignes qui s'effacent se fond vers elles). rows[1] = bas ;
--- row.capA = alpha de l'ombre de la ligne (0 : aucune). parent : cadre des bandes.
-function Chat._RowCaps(parent, rows, n, h, col)
+-- row.capA = alpha de l'ombre de la ligne (0 : aucune). parent : cadre des bandes ; mask : masque (optionnel).
+function Chat._RowCaps(parent, rows, n, h, col, mask)
   for k = 1, #rows do
     local row = rows[k]
     local a = (k <= n and row.capA) or 0
-    if a > 0.005 and h > 0 and not row.capUp then row.capUp, row.capDn = NewCap(parent), NewCap(parent) end
+    if a > 0.005 and h > 0 and not row.capUp then row.capUp, row.capDn = NewCap(parent, mask), NewCap(parent, mask) end
     if row.capUp then
       local up = (k < n and rows[k + 1].capA) or 0
       local dn = (k > 1 and rows[k - 1].capA) or 0
@@ -744,6 +763,7 @@ local function NewRow(st)
   for _, k in ipairs({ "l", "m", "r" }) do
     local t = f:CreateTexture(nil, "BACKGROUND")
     t:SetColorTexture(1, 1, 1, 1)
+    if st.shMask then t:AddMaskTexture(st.shMask) end
     t:Hide()
     r[k] = t
   end
@@ -1013,6 +1033,7 @@ local function UpdateLines(cf, st, c, bgAlpha)
   local fsc = cf.FontStringContainer
   local top = fsc and fsc.GetTop and fsc:GetTop()
   if Secret(top) or type(top) ~= "number" then top = nil end
+  local secretGeo = false
   for k, row in ipairs(st.rows) do
     local line = lines[k]
     local a = 0
@@ -1021,7 +1042,8 @@ local function UpdateLines(cf, st, c, bgAlpha)
     local inside = line and row.line == line and (line:IsShown() or (st.ourHidden and st.ourHidden[line]))
     if inside and top then
       local lt = line:GetTop()
-      if lt and not Secret(lt) and lt > top + 1 then
+      if Secret(lt) then secretGeo = true
+      elseif lt and lt > top + 1 then
         inside = false
         if managed then SetLineAlpha(st, line, 0) end   -- ligne au-dela du haut : reste cachee
       end
@@ -1082,7 +1104,8 @@ local function UpdateLines(cf, st, c, bgAlpha)
   end
   -- fondu vertical : sous la ligne du bas, au-dessus de la plus haute
   -- ombre nette ("shadowSharp") : pas de fondu vertical
-  Chat._RowCaps(st.layer, st.rows, #st.rows, (c.bgStyle == "shadow") and math.max(0, c.bgFeather or 16) or 0, col)
+  Chat.SetShadowClip(st, secretGeo or not top)
+  Chat._RowCaps(st.layer, st.rows, #st.rows, (c.bgStyle == "shadow") and math.max(0, c.bgFeather or 16) or 0, col, st.shMask)
   return maxA
 end
 
@@ -1102,12 +1125,20 @@ local Anim = {}   -- poussee et glissement (une seule locale : limite des 200 du
 -- (RefreshLayout : taille, police) en reattribuant les memes objets texte dans un autre ordre ; une ancre qui ne
 -- correspond plus a notre derniere ecriture est la sienne : on n'y touche plus (sinon l'ancre "bas du chat"
 -- etait recollee sur une ligne qui n'est plus celle du bas -> lignes dupliquees / superposees).
+-- Ancres secretes (texte secret en instance) : illisibles. Une ligne encore au meme rang de visibleLines qu'au
+-- depart de l'animation est restee a nous (Blizzard n'y retouche qu'en refaisant la mise en page, qui les reordonne) ;
+-- nos propres objets (ombres, heures) aussi.
 function Anim.Ours(st, obj, p)
   local w = st.wr and st.wr[obj] and st.wr[obj][p]
   if not w then return true end   -- jamais ecrite : encore celle lue au depart
   for i = 1, obj:GetNumPoints() do
     local cp, rel, rp, x, y = obj:GetPoint(i)
-    if Secret(cp, rel, rp, x, y) then return false end
+    if Secret(cp, rel, rp, x, y) then
+      local slot = st.slots and st.slots[obj]
+      if not slot then return true end
+      local vl = st.animCf and st.animCf.visibleLines
+      return type(vl) == "table" and vl[slot] == obj
+    end
     if cp == p then
       return rel == w[1] and math.abs((x or 0) - w[2]) < 0.01 and math.abs((y or 0) - w[3]) < 0.01
     end
@@ -1186,7 +1217,14 @@ local function PushPoints(cf)
   return #out > 0 and out or nil
 end
 
+-- Rang de chaque ligne au depart (cf. Anim.Ours)
+function Anim.Slots(cf, st)
+  st.animCf, st.slots = cf, {}
+  for i, l in ipairs(cf.visibleLines or {}) do st.slots[l] = i end
+end
+
 function Anim.StartPush(cf, st, h, dur)
+  Anim.Slots(cf, st)
   local push = st.push
   local lines = cf.visibleLines
   if push and lines and lines[1] == push.line then
@@ -1202,6 +1240,7 @@ end
 
 -- A appeler apres Anim.Reset(st, true) : ancres de la ligne et de ce qui lui est ancre relues a l'origine
 function Anim.StartSlide(cf, st, off, dur)
+  Anim.Slots(cf, st)
   local lines = cf.visibleLines
   local line = type(lines) == "table" and lines[1]
   if not line then return end

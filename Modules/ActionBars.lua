@@ -1085,8 +1085,10 @@ function AB.PagingConditions(mods)
   -- Druide : en Rôder, la forme de félin garde bonusbar:1 (Retail comme Forever) ; la page 8 est la page Rôder
   -- (comme ElvUI). Un client qui passerait en bonusbar:2 tombe de toute facon sur la page 8.
   local prowl = (select(2, UnitClass("player")) == "DRUID") and "[bonusbar:1,stealth] 8; " or ""
+  -- Pas de [bar:2-6] : la page manuelle de Blizzard change par MAJ+1-6 / MAJ+molette (raccourcis par defaut),
+  -- sans indicateur visible ici (barre Blizzard masquee) : la barre 1 restait bloquee sur une autre page
   return ("[overridebar] %d; [vehicleui][possessbar] %d; [shapeshift] %d; [bonusbar:5] 11; %s%s[bonusbar:1] 7; "
-    .. "[bonusbar:2] 8; [bonusbar:3] 9; [bonusbar:4] 10; [bar:2] 2; [bar:3] 3; [bar:4] 4; [bar:5] 5; [bar:6] 6; 1")
+    .. "[bonusbar:2] 8; [bonusbar:3] 9; [bonusbar:4] 10; 1")
     :format(O, V, T, mods or "", prowl)
 end
 
