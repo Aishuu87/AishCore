@@ -409,6 +409,7 @@ local function RefreshAuraTooltip()
         return
     end
     GameTooltip:SetOwner(hoveredAuraIcon, "ANCHOR_BOTTOMRIGHT", 5, -5)
+    if _addon.TooltipKind then _addon.TooltipKind(hoveredAuraIcon, "aura") end   -- type d'infobulle (Modules/Tooltips.lua)
     _ttp(string.format("RefreshAuraTooltip: unit=%s auraInstanceID=%s spellID=%s",
         tostring(hoveredAuraIcon.unit), tostring(hoveredAuraIcon.auraInstanceID), tostring(hoveredAuraIcon.spellID)))
     local gotAura = false

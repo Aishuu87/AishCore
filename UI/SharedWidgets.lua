@@ -863,6 +863,7 @@ function SharedWidgets.CreateColorSwatch(parent, label, tooltip, width)
       ColorPickerFrame:SetColorRGB(_r, _g, _b)
       ShowUIPanel(ColorPickerFrame)
     end
+    SharedWidgets.RaiseColorPicker(self)
   end)
 
   Redraw()
@@ -1443,6 +1444,27 @@ function SharedWidgets.CreateDropdown(parent, label, options, width)
 end
 
 -- Color Button (ouvre le ColorPicker Blizzard)
+-- Selecteur de couleur de Blizzard (strate DIALOG) ouvert depuis une fenetre plus haute (concepteur d'infobulles,
+-- FULLSCREEN) : passe au-dessus le temps de son affichage, strate d'origine rendue a la fermeture
+local CP_HIGH = { FULLSCREEN = true, FULLSCREEN_DIALOG = true, TOOLTIP = true }
+function SharedWidgets.RaiseColorPicker(from)
+  local f = ColorPickerFrame
+  if not (f and from and from.GetFrameStrata) then return end
+  if not CP_HIGH[from:GetFrameStrata()] then return end
+  if not f._aishStrata then
+    f._aishStrata = f:GetFrameStrata()
+    f:HookScript("OnHide", function(self)
+      if self._aishRaised then
+        self._aishRaised = nil
+        self:SetFrameStrata(self._aishStrata)
+      end
+    end)
+  end
+  f._aishRaised = true
+  f:SetFrameStrata("FULLSCREEN_DIALOG")
+  f:Raise()
+end
+
 function SharedWidgets.CreateColorButton(parent, label, width)
   width = width or 260
   local height = 28
@@ -1541,6 +1563,7 @@ function SharedWidgets.CreateColorButton(parent, label, width)
       end
     end
     ColorPickerFrame:SetupColorPickerAndShow(info)
+    SharedWidgets.RaiseColorPicker(swatch)
   end)
 
   return container
@@ -1813,8 +1836,9 @@ function SharedWidgets.CreateDotToggle(parent, size, colorFn, glowColorFn)
   end
 
   local function GlowTarget()
-    if f._on then return f._hover and 1 or 0.7 end
-    return f._hover and 0.5 or 0
+    local hov = f._hover and f:IsMouseOver()   -- deplace sous la souris sans OnLeave : plus de survol
+    if f._on then return hov and 1 or 0.7 end
+    return hov and 0.5 or 0
   end
   local function Glow(animated)
     local target = GlowTarget()
@@ -1836,6 +1860,8 @@ function SharedWidgets.CreateDotToggle(parent, size, colorFn, glowColorFn)
 
   function f:SetValue(v)
     self._on = v and true or false
+    -- Une animation en cours (clic juste avant) reecrirait l'ancien etat par-dessus
+    if SharedWidgets.StopAnim then SharedWidgets.StopAnim(f); SharedWidgets.StopAnim(glow) end
     Fill(self._on and 1 or 0, false)
     Glow(false)
   end
@@ -1852,6 +1878,14 @@ function SharedWidgets.CreateDotToggle(parent, size, colorFn, glowColorFn)
   end)
   f:SetScript("OnEnter", function(s) s._hover = true; Refresh(); Glow(true) end)
   f:SetScript("OnLeave", function(s) s._hover = false; Refresh(); Glow(true) end)
+  -- Masque ou deplace sous la souris (reglages redisposes) : pas de survol fantome qui laisse le halo allume
+  f:SetScript("OnHide", function(s)
+    s._hover = false
+    if SharedWidgets.StopAnim then SharedWidgets.StopAnim(f); SharedWidgets.StopAnim(glow) end
+    f._fa = s._on and 1 or 0
+    Refresh()
+    glow:SetAlpha(GlowTarget())
+  end)
 
   Refresh()
   return f
@@ -2337,8 +2371,16 @@ function SharedWidgets.ShowContextMenu(items)
   end
 
   local ROW_H, PAD, W = 18, 5, 190
-  local y = -PAD
+  -- Liste trop longue pour l'ecran : plusieurs colonnes (ex. liste des polices)
+  local maxH = (UIParent:GetHeight() or 768) * 0.8
+  local x, y, colBottom = PAD, -PAD, 0
+  local cols = 1
   for i, item in ipairs(items) do
+    local h = item.separator and 6 or ROW_H
+    if -y + h > maxH and i > 1 then
+      colBottom = math.max(colBottom, -y)
+      x, y, cols = x + W - PAD * 2, -PAD, cols + 1
+    end
     local r = f._rows[i]
     if not r then
       r = CreateFrame("Button", nil, f)
@@ -2353,10 +2395,33 @@ function SharedWidgets.ShowContextMenu(items)
       f._rows[i] = r
     end
     r:SetSize(W - PAD * 2, item.separator and 6 or ROW_H)
-    r:SetPoint("TOPLEFT", f, "TOPLEFT", PAD, y)
+    r:ClearAllPoints()
+    r:SetPoint("TOPLEFT", f, "TOPLEFT", x, y)
+    -- item.font : libelle ecrit dans cette police (apercu d'une liste de polices)
+    if not (item.font and pcall(r._lbl.SetFont, r._lbl, item.font, 11, "")) then r._lbl:SetFont(ns.Media.fontGui, 10) end
     r._lbl:SetText(item.separator and "" or (item.label or ""))
+    if r._line then r._line:Hide() end
     if item.separator then
-      r._bg:SetColorTexture(1, 1, 1, 0.10)
+      -- Filet fondu couleur d'accent, comme a cote des titres de section
+      r._bg:SetColorTexture(0, 0, 0, 0)
+      if not r._line then
+        local ln = r:CreateTexture(nil, "ARTWORK")
+        ln:SetHeight(1)
+        SharedWidgets.PixelLine(ln)
+        ln:SetPoint("LEFT", r, "LEFT", 4, 0)
+        ln:SetPoint("RIGHT", r, "RIGHT", -4, 0)
+        ln:SetColorTexture(1, 1, 1, 1)
+        r._line = ln
+      end
+      local g = Theme.gold or Theme.accent or { 0.776, 0.710, 0.471 }
+      local ln = r._line
+      ln:SetColorTexture(g[1], g[2], g[3], 0.6)   -- repli sans degrade
+      pcall(function()
+        ln:SetColorTexture(1, 1, 1, 1)
+        ln:SetGradient("HORIZONTAL", CreateColor(g[1], g[2], g[3], 0.85),
+          CreateColor(g[1] * 0.20, g[2] * 0.20, g[3] * 0.20, 0.10))
+      end)
+      r._line:Show()
       r:SetScript("OnEnter", nil); r:SetScript("OnLeave", nil); r:SetScript("OnClick", nil)
       r:EnableMouse(false)
       y = y - 6
@@ -2386,7 +2451,9 @@ function SharedWidgets.ShowContextMenu(items)
     r:Show()
   end
 
-  f:SetSize(W, math.abs(y) + PAD)
+  colBottom = math.max(colBottom, -y)
+  f:SetSize(W + (cols - 1) * (W - PAD * 2), colBottom + PAD)
+  f:SetClampedToScreen(true)
   -- Positionnement au curseur, en coordonnees UIParent.
   local scale = UIParent:GetEffectiveScale()
   local cx, cy = GetCursorPosition()

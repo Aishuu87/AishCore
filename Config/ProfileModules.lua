@@ -17,6 +17,7 @@ ns.ProfileTree = {
   -- Section "Interface" (id unitFrames garde : etat de la page Modules, listes des colonnes, installeur)
   { id = "unitFrames", label = "SETTINGS_GROUP_INTERFACE", panel = "unitFrames", children = {
     { id = "chat", label = "SETTINGS_CAT_CHAT", core = { "chat" }, apply = { "Chat" } },
+    { id = "tooltips", label = "SETTINGS_CAT_TOOLTIPS", core = { "tooltips" }, apply = { "Tooltips" } },
     { id = "unitBars", label = "SETTINGS_CAT_HEALTH_BARS", core = { { path = "unitBars", except = { "bars" } } },
       apply = { "UnitBars" }, children = {
         { id = "unitBars.player", label = "SETTINGS_UNIT_PLAYER", core = { "unitBars.bars.player" }, apply = { "UnitBars" } },

@@ -26,6 +26,22 @@ Données issues du projet **ZigiAuras** par Zigi.
 
 - Projet d'origine : https://github.com/ZagiXD/ZigiAuras
 
+## Sources des recettes de Forever (Data/RecipeSources.lua)
+
+Vendeurs, butins, taux de drop, positions et noms des PNJ dérivés de la base de
+**pfQuest** par Eric Mauser (Shagu), distribuée sous licence **MIT** (texte de la licence en
+tête de `Data/RecipeSources.lua`).
+
+- Projet d'origine : https://github.com/shagu/pfQuest
+
+## Rareté des montures (Data/MountRarity.lua)
+
+Pourcentages de joueurs possédant chaque monture, repris de l'addon
+**MountsJournal** par sfmict, distribué sous licence **Apache 2.0**.
+
+- Projet d'origine : https://www.curseforge.com/wow/addons/mountsjournal
+- Licence : Apache 2.0 (copie : `Data/MountRarity_LICENSE.txt`)
+
 ## Bibliothèques embarquées (Libs/)
 
 - **LibStub** : domaine public.

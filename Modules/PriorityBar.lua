@@ -1,4 +1,4 @@
-﻿-- Modules/PriorityBar.lua : Barre de priorite avec 4 slots fixes
+-- Modules/PriorityBar.lua : Barre de priorite avec 4 slots fixes
 -- Chaque slot affiche le sort highlight en priorite, sinon le premier sort de sa liste
 -- 2 conteneurs (gauche: slots 1+2, droite: slots 3+4) de part et d'autre du cercle
 local addonName, ns = ...
@@ -1275,6 +1275,7 @@ local function RefreshPBTooltip()
   end
   if hoveredPBFrame.currentSpellID then
     GameTooltip:SetOwner(hoveredPBFrame, "ANCHOR_BOTTOM", 0, -4)
+    if ns.TooltipKind then ns.TooltipKind(hoveredPBFrame, "hud") end   -- type d'infobulle (Modules/Tooltips.lua)
     GameTooltip:SetSpellByID(hoveredPBFrame.currentSpellID)
     local alt = hoveredPBFrame._altNames
     if alt then
@@ -2641,8 +2642,8 @@ end
 
 -- Les slots portent des boutons securises : Show()/Hide() sont interdits en combat (ADDON_ACTION_BLOCKED).
 -- En combat on joue donc sur l'opacite, et le vrai Show/Hide est rattrape a la passe suivante hors combat.
--- Sorts "Camouflage" (Voleur / Druide) : un slot qui en a n'affiche qu'eux en furtivite, et ses autres sorts hors
--- furtivite. slot._allIDs = tous les sorts configures, slot._stealthSet = { [id] = true }, slot.spellIDs = la liste
+-- Sorts "Camouflage" (Voleur / Druide) : un slot qui en a les affiche en tete en furtivite (ses autres sorts suivent,
+-- visibles seulement s'ils sont mis en avant), et seulement ses autres sorts hors furtivite. slot._allIDs = tous les sorts configures, slot._stealthSet = { [id] = true }, slot.spellIDs = la liste
 -- effective, lue par le reste du module (les caches parcourent _allIDs). Edition au grimoire : liste complete.
 -- La macro du bouton porte tous les sorts, departages par [stealth] (cf. BuildSlotMacro) : la furtivite peut changer
 -- en combat (Danse de l'ombre), ou la macro est figee.
@@ -2659,6 +2660,13 @@ function PBEdit.StealthFilter(slot)
   for _, sid in ipairs(all) do
     if (slot._stealthSet[sid] == true) == st then out[#out + 1] = sid end
   end
+  -- En furtivite, les autres sorts suivent : jamais affiches par defaut, mais un highlight les met en tete
+  -- (ex. Tempete de shuriken pendant Danse de l'ombre)
+  if st then
+    for _, sid in ipairs(all) do
+      if not slot._stealthSet[sid] then out[#out + 1] = sid end
+    end
+  end
   slot.spellIDs = out
 end
 
@@ -2670,6 +2678,97 @@ end
 local function SlotShow(slot)
   slot:SetAlpha(1)
   if not InCombatLockdown() then slot:Show() end
+end
+
+-- Forever : sorts "Glow si disponible" (slot._readySet, comme _stealthSet). Un tel sort s'illumine des qu'il est
+-- lancable : ressource suffisante, pas en recharge (GCD ignore) ou une charge dispo, et a portee de la cible.
+-- Le premier pret, dans l'ordre du slot, passe en tete de pile (meme chemin que le highlight Retail).
+function PBEdit.IsSpellReady(sid)
+  if learnedBuilt and not learnedSpells[sid] then return false end
+  local CS = C_Spell
+  if not (CS and CS.IsSpellUsable) then return false end
+  local ok, usable = pcall(CS.IsSpellUsable, sid)
+  if not (ok and usable) then return false end
+  if PBEdit.GateMissing and PBEdit.GateMissing(sid) then return false end
+  if PBEdit.MaelstromBlocks(sid) then return false end
+  local charged = false
+  if CS.GetSpellCharges then
+    local okC, ch = pcall(CS.GetSpellCharges, sid)
+    if okC and type(ch) == "table" and type(ch.maxCharges) == "number" and ch.maxCharges > 1 then
+      if (ch.currentCharges or 0) < 1 then return false end
+      charged = true
+    end
+  end
+  if not charged and CS.GetSpellCooldown then
+    local okCD, cd = pcall(CS.GetSpellCooldown, sid)
+    if okCD and CDInfoIsRealCD(cd, sid) then return false end
+  end
+  -- Portee : sort offensif sans cible attaquable = pas pret ; hors de portee de la cible = pas pret
+  local harmful = CS.IsSpellHarmful and select(2, pcall(CS.IsSpellHarmful, sid)) == true
+  local ranged = CS.SpellHasRange and select(2, pcall(CS.SpellHasRange, sid)) == true
+  if UnitExists("target") then
+    if harmful and not UnitCanAttack("player", "target") then return false end
+    if CS.IsSpellInRange then
+      local okR, inRange = pcall(CS.IsSpellInRange, sid, "target")
+      if okR and inRange == false then return false end
+    end
+  elseif harmful and ranged then
+    return false
+  end
+  return true
+end
+
+-- Chaman Amelioration avec la rune Arme du Maelstrom (408498) : Eclair (403, tous rangs par nom) ne s'illumine qu'a
+-- 5 charges du buff (408505). Compte illisible = pas de glow. Sans la rune : Eclair normal.
+do
+  local MW_RUNE, BOLT_REF = 408498, 403
+  local boltName, hasRune
+  local function Aura(id)
+    if not (C_UnitAuras and C_UnitAuras.GetPlayerAuraBySpellID) then return nil end
+    local ok, a = pcall(C_UnitAuras.GetPlayerAuraBySpellID, id)
+    return ok and a or nil
+  end
+  function PBEdit.MaelstromBlocks(sid)
+    if not ns.IsForever then return false end
+    boltName = boltName or GetSpellName(BOLT_REF)
+    if sid ~= BOLT_REF and (not boltName or GetSpellName(sid) ~= boltName) then return false end
+    -- Rune : IsPlayerSpell hors combat (memorise), aura passive de la rune sinon
+    if not InCombatLockdown() and IsPlayerSpell then
+      local ok, k = pcall(IsPlayerSpell, MW_RUNE)
+      if ok and not (issecretvalue and issecretvalue(k)) then hasRune = k and true or false end
+    end
+    if not hasRune and not Aura(MW_RUNE) then return false end
+    -- Meme compteur que les orbes du Cercle de ressource (duree d'incantation d'Eclair, cf. ResourceCircle._mw)
+    local RC = ns.Modules and ns.Modules.ResourceCircle
+    local mw = RC and RC._mw
+    if not (mw and mw.CastCount) then return true end
+    local ok, n = pcall(mw.CastCount)
+    if not ok or not n then return true end
+    return n < mw.MAX
+  end
+  -- Rune et etalonnage du compteur relus hors evaluation des slots : GUI ouvert (apercu), la barre n'evalue pas
+  -- Eclair ; entre en combat ensuite, la rune restait inconnue (aura illisible) -> Eclair allume sans 5 stacks.
+  -- PLAYER_REGEN_DISABLED : dernier instant ou IsPlayerSpell et les stacks sont lisibles.
+  if ns.IsForever then
+    local f = CreateFrame("Frame")
+    for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "PLAYER_REGEN_DISABLED", "PLAYER_TALENT_UPDATE",
+      "CHARACTER_POINTS_CHANGED", "LEARNED_SPELL_IN_TAB", "TRAIT_CONFIG_UPDATED" }) do
+      pcall(f.RegisterEvent, f, e)
+    end
+    f:SetScript("OnEvent", function()
+      if select(2, UnitClass("player")) ~= "SHAMAN" then return end
+      pcall(PBEdit.MaelstromBlocks, BOLT_REF)
+    end)
+  end
+end
+
+function PBEdit.FindReadySpell(slot)
+  local set = slot._readySet
+  if not set then return nil end
+  for _, sid in ipairs(slot.spellIDs) do
+    if set[sid] and PBEdit.IsSpellReady(sid) then return sid end
+  end
+  return nil
 end
 
 -- Mise a jour d'un slot : icone + glow
@@ -2704,6 +2803,7 @@ local function UpdateSlot(slot, glowedSpells, procAllowed)
   end
 
   local highlightedID = FindHighlightedSpell(slot, glowedSpells)
+  if not highlightedID and slot._readySet then highlightedID = PBEdit.FindReadySpell(slot) end
 
   -- Sort par défaut : premier sort appris de la liste (fallback spellIDs[1] si cache vide), résout l'override pour l'icône live
   local defaultID = nil
@@ -2863,6 +2963,71 @@ do
     return true
   end
 
+  -- Forever : Nova de feu (rune SoD 408341, meme nom a tous les rangs) part du totem de feu pose : sans lui, rien
+  -- ne part. Seuls 4 totems comptent (Langue de feu, Magma, Incendiaire, Resistance au givre), reconnus par nom.
+  -- Hors combat, GetTotemInfo est lisible. En combat son nom est secret : on suit alors la pose au lancement d'un
+  -- de ces totems (UNIT_SPELLCAST_SUCCEEDED) et le retrait par PLAYER_TOTEM_UPDATE de son emplacement sans pose
+  -- dans la foulee (expiration, totem tue, remplace par un autre totem).
+  local FIRE_NOVA_REF = 408341
+  local FIRE_TOTEM_REFS = { 8227, 8190, 3599, 8181 }
+  local novaName, fireNames
+  local fireUp, fireSlot, lastFireCast = false, nil, 0
+  local function Readable(v) return v ~= nil and not (issecretvalue and issecretvalue(v)) end
+  local function IsFireTotemName(n)
+    if type(n) ~= "string" or n == "" then return false end
+    if not fireNames then
+      fireNames = {}
+      for _, id in ipairs(FIRE_TOTEM_REFS) do
+        local sn = GetSpellName(id)
+        if sn then fireNames[#fireNames + 1] = sn end
+      end
+    end
+    for _, sn in ipairs(fireNames) do
+      if n == sn or n:sub(1, #sn) == sn then return true end   -- "Totem incendiaire II" : rang en suffixe
+    end
+    return false
+  end
+  -- Lecture directe des emplacements : true / false, ou nil si un emplacement est illisible (combat)
+  local function ReadFireTotem()
+    if not GetTotemInfo then return nil end
+    local found = false
+    for slot = 1, 4 do
+      local ok, have, name = pcall(GetTotemInfo, slot)
+      if not ok or not Readable(have) or (have and not Readable(name)) then return nil end
+      if have and IsFireTotemName(name) then found = true; fireSlot = slot end
+    end
+    return found
+  end
+  if ns.IsForever then
+    local ev = CreateFrame("Frame")
+    ev:RegisterEvent("PLAYER_ENTERING_WORLD")
+    ev:RegisterEvent("PLAYER_TOTEM_UPDATE")
+    ev:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+    ev:SetScript("OnEvent", function(_, event, a1, _, a3)
+      if event == "UNIT_SPELLCAST_SUCCEEDED" then
+        if Readable(a3) and IsFireTotemName(GetSpellName(a3)) then fireUp = true; lastFireCast = GetTime() end
+        return
+      end
+      local r = ReadFireTotem()
+      if r ~= nil then fireUp = r; return end
+      if event == "PLAYER_TOTEM_UPDATE" and Readable(a1) and a1 == (fireSlot or 1)
+         and GetTime() - lastFireCast > 0.5 then
+        fireUp = false
+      end
+    end)
+  end
+  local function TotemMissing(sid)
+    if not ns.IsForever then return false end
+    novaName = novaName or GetSpellName(FIRE_NOVA_REF)
+    if sid ~= FIRE_NOVA_REF and (not novaName or GetSpellName(sid) ~= novaName) then return false end
+    local r = ReadFireTotem()
+    if r ~= nil then fireUp = r end
+    return not fireUp
+  end
+
+  -- Sorts bloques par une condition que IsSpellUsable ignore (buff, totem) : lu aussi par PBEdit.IsSpellReady
+  function PBEdit.GateMissing(sid) return GatedAuraMissing(sid) or TotemMissing(sid) end
+
 ScanSpellUsable = function()
   RecycleInto(_usableState)
   wipe(_rangeState)
@@ -2878,7 +3043,7 @@ ScanSpellUsable = function()
       if ok and usable ~= nil then
         local e = PooledTable()
         e.usable, e.noPower = usable and true or false, noPower and true or false
-        e.procMissing = ((not e.usable) and (not e.noPower) and IsReactiveSpell(sid)) or GatedAuraMissing(sid)
+        e.procMissing = ((not e.usable) and (not e.noPower) and IsReactiveSpell(sid)) or PBEdit.GateMissing(sid)
         _usableState[sid] = e
       end
       -- nil = le sort ne se preoccupe pas de la portee (buff perso, sort de zone...) : aucune
@@ -3173,6 +3338,14 @@ function PriorityBar.ConfigureSlots(slotConfigs)
         end
       end
       slotFrames[i]._stealthSet = set
+      -- Forever : sorts "Glow si disponible", reportes de la meme facon
+      local rset
+      if slotCfg.ready and ns.IsForever then
+        for k, id in ipairs(rawIDs) do
+          if slotCfg.ready[id] then rset = rset or {}; rset[resolvedIDs[k]] = true end
+        end
+      end
+      slotFrames[i]._readySet = rset
       slotFrames[i]._allIDs = resolvedIDs
       PBEdit.StealthFilter(slotFrames[i])
       slotFrames[i].slotName = slotCfg.name or ("Slot " .. i)
@@ -3220,6 +3393,7 @@ function PriorityBar.ConfigureSlots(slotConfigs)
       slotFrames[i].spellIDs       = {}
       slotFrames[i]._allIDs        = nil
       slotFrames[i]._stealthSet    = nil
+      slotFrames[i]._readySet      = nil
       slotFrames[i]:SetAlpha(1)
       slotFrames[i].slotName       = "Slot " .. i
       ClearSlotCDMSubscription(slotFrames[i])
@@ -3332,7 +3506,7 @@ end
 -- (sinon appuyer sur un slot pour le glisser lancerait le sort) et se cache en combat.
 local function BuildSlotMacro(slot, startAt)
   local ids = slot._allIDs or slot.spellIDs or {}
-  -- Sorts Camouflage : chaque ligne ne vaut que dans son etat ([stealth] / [nostealth]). Voleur : Danse de l'ombre et
+  -- Sorts Camouflage : leur ligne ne vaut qu'en furtivite ([stealth]). Voleur : Danse de l'ombre et
   -- Subterfuge ne passent pas IsStealthed() mais activent la barre "bonus" (cf. ns.IsPlayerStealthed).
   local stSet = PBEdit.HasStealth(slot) and slot._stealthSet or nil
   local isRogue = (ns._playerClass or select(2, UnitClass("player"))) == "ROGUE"
@@ -3340,10 +3514,16 @@ local function BuildSlotMacro(slot, startAt)
   -- sort affiche au moment du calcul se figeait des l'entree en combat (SetAttribute est interdit) et le
   -- clic lancait alors un autre sort que celui montre. Les sorts non appris sont ecartes (cache des sorts
   -- appris) et chaque ligne porte [known:...] : jamais de /cast sur un sort que le joueur n'a pas.
+  -- Avec des sorts Camouflage, ceux-ci passent en tete : en furtivite ils restent prioritaires, les autres
+  -- sorts (lancables aussi en furtivite) suivent ; hors furtivite leurs lignes sont ignorees.
   local cacheReady = learnedBuilt
   local list = {}
-  for _, sid in ipairs(ids) do
-    if not cacheReady or learnedSpells[sid] then list[#list + 1] = sid end
+  for pass = 1, stSet and 2 or 1 do
+    for _, sid in ipairs(ids) do
+      if (not cacheReady or learnedSpells[sid]) and (not stSet or (stSet[sid] == true) == (pass == 1)) then
+        list[#list + 1] = sid
+      end
+    end
   end
   local lines, seen, firstName = {}, {}, nil
   local n = #list
@@ -3357,8 +3537,6 @@ local function BuildSlotMacro(slot, startAt)
       local cond = "[" .. k .. "]"
       if stSet and stSet[sid] then
         cond = isRogue and ("[" .. k .. ",stealth][" .. k .. ",bonusbar]") or ("[" .. k .. ",stealth]")
-      elseif stSet then
-        cond = isRogue and ("[" .. k .. ",nostealth,nobonusbar]") or ("[" .. k .. ",nostealth]")
       end
       lines[#lines + 1] = "/cast " .. cond .. " " .. name
       firstName = firstName or name
@@ -5661,7 +5839,7 @@ function PriorityBar.GetCurrentSpecSlots()
     local result = {}
     for i, slotName in ipairs(allNames) do
       local data = slotMap[slotName]
-      result[i] = { spellIDs = (data and data.spellIDs) or {}, stealth = data and data.stealth, name = slotName }
+      result[i] = { spellIDs = (data and data.spellIDs) or {}, stealth = data and data.stealth, ready = data and data.ready, name = slotName }
     end
     return result, specID
   end
@@ -5697,13 +5875,20 @@ function PriorityBar.SaveCurrentSpecSlots()
         if frame._stealthSet[sid] then stealth = stealth or {}; stealth[sid] = true end
       end
     end
-    existing[slotName] = { spellIDs = ids and { unpack(ids) } or {}, stealth = stealth }
+    -- Sorts "Glow si disponible" (Forever) : idem
+    local ready
+    if frame and frame._readySet then
+      for _, sid in ipairs(ids) do
+        if frame._readySet[sid] then ready = ready or {}; ready[sid] = true end
+      end
+    end
+    existing[slotName] = { spellIDs = ids and { unpack(ids) } or {}, stealth = stealth, ready = ready }
   end
   ns.DB.priorityBar.slotsBySpec[specID] = existing
   -- Retourner un tableau positionnel (compatible avec le code existant)
   local result = {}
   for i, slotName in ipairs(allNames) do
-    result[i] = { spellIDs = existing[slotName].spellIDs, stealth = existing[slotName].stealth, name = slotName }
+    result[i] = { spellIDs = existing[slotName].spellIDs, stealth = existing[slotName].stealth, ready = existing[slotName].ready, name = slotName }
   end
   return result
 end
@@ -5719,6 +5904,17 @@ function PriorityBar.SetSlotSpellStealth(slotIndex, sid, on)
   PriorityBar.SetSlotSpells(slotIndex, slot._allIDs or slot.spellIDs or {})
 end
 
+--- Forever : marque / demarque un sort du slot "Glow si disponible"
+function PriorityBar.SetSlotSpellReady(slotIndex, sid, on)
+  if InCombatLockdown() then return end
+  local slot = slotFrames[slotIndex]
+  if not slot then return end
+  slot._readySet = slot._readySet or {}
+  slot._readySet[sid] = on and true or nil
+  if not next(slot._readySet) then slot._readySet = nil end
+  PriorityBar.SetSlotSpells(slotIndex, slot._allIDs or slot.spellIDs or {})
+end
+
 function PriorityBar.SetSlotSpells(slotIndex, newSpellIDs)
   if InCombatLockdown() then return end
   local slot = slotFrames[slotIndex]
@@ -5729,6 +5925,11 @@ function PriorityBar.SetSlotSpells(slotIndex, newSpellIDs)
     local keep = {}
     for _, sid in ipairs(slot._allIDs) do if slot._stealthSet[sid] then keep[sid] = true end end
     slot._stealthSet = next(keep) and keep or nil
+  end
+  if slot._readySet then
+    local keep = {}
+    for _, sid in ipairs(slot._allIDs) do if slot._readySet[sid] then keep[sid] = true end end
+    slot._readySet = next(keep) and keep or nil
   end
   PBEdit.StealthFilter(slot)
   -- Mettre a jour la macro du SecureActionButton (sort affiche d'abord)

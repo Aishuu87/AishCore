@@ -259,7 +259,7 @@ ns.SpellClassificationOverridesForever = {
     [5782]    = { source = "debuff" }, -- Peur
     [6136]    = { source = "debuff" }, -- Transi
     [6343]    = { source = "debuff" }, -- Coup de tonnerre
-    [6788]    = { source = "debuff" }, -- Ame affaiblie
+    [6788]    = { source = "buff" }, -- Ame affaiblie (debuff pose sur soi, cf. ns.SelfDebuffSpells)
     [6795]    = { source = "debuff" }, -- Grondement
     [7386]    = { source = "debuff" }, -- Fracasser armure
     [7402]    = { source = "debuff" }, -- Coup railleur
@@ -372,6 +372,18 @@ ns.PetAuraSpells = {
 -- Forever : Frenesie, buff 19615 pose sur le familier (jamais sur le joueur) ; le talent 19621 n'est pas l'aura
 if _addon.IsForever then
     ns.PetAuraSpells[19615] = { unit = "pet", specKey = "HUNTER_BEASTMASTERY" }
+end
+
+-- Debuffs suivis sur le joueur lui-meme (source "buff" : tout le pipeline joueur), lus en "HARMFUL".
+-- Toutes sources confondues (ex. Ame affaiblie : posee par le bouclier de n'importe quel pretre).
+ns.SelfDebuffSpells = {}
+if _addon.IsForever then
+    ns.SelfDebuffSpells[6788] = true -- Ame affaiblie
+end
+
+-- Filtre d'aura du joueur pour ce sort : "HARMFUL" pour un debuff sur soi, sinon "HELPFUL"
+function ns.PlayerAuraFilter(spellID)
+    return (spellID and ns.SelfDebuffSpells[spellID]) and "HARMFUL" or "HELPFUL"
 end
 
 function ns.GetPetAuraUnit(spellID)

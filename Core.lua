@@ -584,6 +584,7 @@ do
           if type(slot) == "table" then
             PurgeIDs(slot.spellIDs)
             if type(slot.stealth) == "table" then for sid in pairs(ns.REMOVED_SPELLS) do slot.stealth[sid] = nil end end
+            if type(slot.ready) == "table" then for sid in pairs(ns.REMOVED_SPELLS) do slot.ready[sid] = nil end end
           end
         end
       end
@@ -1062,7 +1063,9 @@ function ns.IsFontValid(path)
   -- Selon les builds, un asset invalide leve une erreur OU renvoie false : on couvre les deux.
   local ok, ret = pcall(_fontProbe.SetFont, _fontProbe, path, 12, "")
   ok = ok and (ret ~= false)
-  _fontValidCache[path] = ok
+  -- Seules les reussites sont memorisees : une police pas encore chargee par le jeu est refusee au 1er essai puis
+  -- chargee ; memoriser ce refus la remplacait par 2002 jusqu'au /reload
+  if ok then _fontValidCache[path] = true end
   return ok
 end
 
@@ -2360,7 +2363,8 @@ do
   local DIR = "Interface\\AddOns\\AishCore\\Media\\Cursor\\"
   ns.CURSOR_BADGES = {
     professions = DIR .. "Professions",  -- atlas Cursor_WorkOrders_128 (pointe du curseur comprise)
-    hide        = DIR .. "Hide",         -- gamepad-radial-icon-groupfinder-disabled
+    -- Masquer : oeil barre de la transmogrification (atlas du jeu), sinon fichier de l'addon
+    hide        = { atlas = "transmog-icon-hidden", file = DIR .. "Hide" },
     interact    = DIR .. "Interact",     -- atlas Cursor_Interact_128 : clic droit sur la hitbox d'un module
     preview     = DIR .. "Preview",      -- atlas Cursor_EngineerSkin_128 : clic droit dans un apercu de page
     track       = DIR .. "Track",        -- atlas Cursor_Track_128 : clic = marqueur sur la carte
@@ -2440,7 +2444,15 @@ do
     local s = self:GetEffectiveScale()
     self:ClearAllPoints()
     local size = replaced and cur or math.max(24, cur * 0.85)
-    if self:GetWidth() ~= size then self:SetSize(size, size) end
+    if self:GetWidth() ~= size or self._ratioDone ~= self.ratio then
+      self:SetSize(size, size)
+      -- Image non carree (atlas) : proportions gardees, calee en haut a gauche
+      local r = self.ratio or 1
+      self.tex:ClearAllPoints()
+      self.tex:SetPoint("TOPLEFT")
+      self.tex:SetSize(r >= 1 and size or size * r, r >= 1 and size / r or size)
+      self._ratioDone = r
+    end
     if replaced then
       -- A la place du pointeur : coin haut-gauche sur la pointe
       self:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", x / s - 1, y / s + 1)
@@ -2471,7 +2483,21 @@ do
     end
     owner = o
     cur = CursorSize(badge)
-    badge.tex:SetTexture(d)
+    if type(d) == "table" then
+      local okA = d.atlas and C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo(d.atlas)
+      if okA then
+        badge.tex:SetAtlas(d.atlas, false)
+        local w, h = okA.width, okA.height
+        badge.ratio = (type(w) == "number" and type(h) == "number" and h > 0) and w / h or 1
+      else
+        badge.tex:SetTexture(d.file); badge.tex:SetTexCoord(0, 1, 0, 1)
+        badge.ratio = 1
+      end
+    else
+      badge.ratio = 1
+      badge.tex:SetTexture(d)
+      badge.tex:SetTexCoord(0, 1, 0, 1)   -- coordonnees laissees par un atlas
+    end
     badge:Show()
     -- Pas de curseur vide si un objet est tenu ou un sort attend sa cible
     busy = true

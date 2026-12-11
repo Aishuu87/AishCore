@@ -575,6 +575,9 @@ local function AutoDiscoverSpell(spellID, name, unit, frame, linkedSpellIDs)
         for _, id in ipairs(ids) do
             local e = spells[id]
             if e then
+                if e.linkedSpellIDs or e.spellIDs or e.styleAnchorID or e.source ~= SPLIT_LINKED[id] then
+                    ns._auraVariantsDirty = true
+                end
                 e.linkedSpellIDs = nil
                 e.spellIDs, e.styleAnchorID = nil, nil   -- restes d'une ancienne fusion
                 e.source = SPLIT_LINKED[id]
@@ -588,6 +591,7 @@ local function AutoDiscoverSpell(spellID, name, unit, frame, linkedSpellIDs)
                     d.source = SPLIT_LINKED[id]
                     d.destinations = { iconlist=false, circlebars=false, icons=false, freebars=false, totems=false }
                     spells[id] = d
+                    ns._auraVariantsDirty = true
                 end
             end
         end
@@ -612,7 +616,16 @@ local function AutoDiscoverSpell(spellID, name, unit, frame, linkedSpellIDs)
                     if not seen[l] then merged[#merged + 1] = l; seen[l] = true end
                 end
             end
-            spells[spellID].linkedSpellIDs = merged
+            -- Appele a chaque mise a jour de case CDM : ne signale un rebuild (cf. Events.lua,
+            -- PLAYER_REGEN_ENABLED) que si la liste a vraiment change
+            local changed = type(old) ~= "table" or #old ~= #merged
+            if not changed then
+                for i = 1, #merged do if old[i] ~= merged[i] then changed = true; break end end
+            end
+            if changed then
+                spells[spellID].linkedSpellIDs = merged
+                ns._auraVariantsDirty = true
+            end
         end
         return
     end
@@ -647,6 +660,7 @@ local function AutoDiscoverSpell(spellID, name, unit, frame, linkedSpellIDs)
     -- L'utilisateur choisit librement la position (L/C/I/B/T) depuis Auras à tracker.
     defaults.destinations = { iconlist=false, circlebars=false, icons=false, freebars=false, totems=false }
     spells[spellID] = defaults
+    ns._auraVariantsDirty = true   -- homonymes / liens a refusionner au prochain rebuild
 end
 
 -- Migration des couleurs par defaut : remplace la couleur des auras existantes si jamais definie manuellement.

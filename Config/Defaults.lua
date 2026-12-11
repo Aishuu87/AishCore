@@ -1,4 +1,4 @@
-﻿-- Config/Defaults.lua : Valeurs par défaut et thèmes par spécialisation
+-- Config/Defaults.lua : Valeurs par défaut et thèmes par spécialisation
 local addonName, ns = ...
 
 -- Extra Barres (Modules/ExtraBars.lua) : réglages par défaut d'une barre. tags[tag] = true/false
@@ -1354,6 +1354,48 @@ ns.Defaults = {
     ebFade = true, ebFadeDuration = 0.2, ebCaret = true,
     -- Historique : lignes gardees d'une session a l'autre (par personnage)
     history = true, historyHours = 24, historyLines = 200,
+  },
+
+  -- Infobulles, cf. Modules/Tooltips.lua et docs/TOOLTIPS.md : habillage des infobulles de Blizzard, infos des
+  -- unites / objets / sorts, et visibilite selon le combat (globale, ou par type en mode avance).
+  tooltips = {
+    enabled = false,
+    -- Visibilite : "always" / "ooc" (hors combat) / "combat" ; avance = une regle par type (vis.<type>)
+    visMode = "always", visAdvanced = false,
+    vis = { unit = "always", hud = "always", aura = "always", spell = "always", item = "always", map = "always" },
+    peekKey = "none",   -- touche qui montre quand meme une infobulle masquee : none / shift / ctrl / alt
+    -- Position : "default" (Blizzard) / "cursor" / "fixed"
+    anchor = "default", cursorSide = "ANCHOR_CURSOR_RIGHT", cursorX = 12, cursorY = 0,
+    fixedPoint = "BOTTOMRIGHT", fixedX = -80, fixedY = 120, scale = 1,
+    -- Fond et bordure (textures des Extra Barres)
+    bgTexture = "solid", bgColor = { 0.04, 0.04, 0.06, 0.92 }, bgEdge = 8, bgPad = 0,
+    borderSize = 1, borderMode = "custom", borderColor = { 0, 0, 0, 1 }, borderByContent = true,
+    -- Texte
+    font = ns.FONT_FALLBACK, outline = "NONE", headerSize = 14, textSize = 12, smallSize = 11, shadow = true,
+    -- Texte, mode avance : police / contour / couleur par type de champ (titre, texte, petit texte) ; la couleur ne
+    -- remplace que le blanc. lblColor = libelles des infos ajoutees (Cible, Specialisation...)
+    textAdvanced = false,
+    hdrFont = ns.FONT_FALLBACK, hdrOutline = "NONE", hdrColor = { 1, 1, 1, 1 },
+    txtFont = ns.FONT_FALLBACK, txtOutline = "NONE", txtColor = { 1, 1, 1, 1 },
+    smlFont = ns.FONT_FALLBACK, smlOutline = "NONE", smlColor = { 1, 1, 1, 1 },
+    lblColor = { 0.62, 0.62, 0.62, 1 },
+    -- Ornements : icone de l'objet / du sort a gauche, lueur en degrade en haut (qualite, ecole, difficulte)
+    showIcon = false, iconSize = 36, showGlow = false, glowHeight = 40, glowAlpha = 0.3, glowStyle = "auto",
+    -- Barre de vie
+    showHealthBar = true, healthTexture = "flat", healthHeight = 4, healthPos = "inside", healthClassColor = true,
+    -- Unites
+    classColorNames = true, hideTitles = true, realm = "star", afkTag = true,
+    guildRank = true, guildColor = { 0.72, 0.6, 1, 1 }, guildColorMine = { 0.25, 1, 0.25, 1 },
+    levelColor = true, hidePvP = true, hideFaction = true,
+    showTarget = true, showRole = true, showInspect = true, showMythic = true, showMount = false,
+    -- Sorts et objets
+    spellTitleThemed = false, itemCount = true, showIDs = "shift", showExtras = "always",
+    -- Concepteur (Modules/TooltipPanel.lua) : infobulles d'objets redessinees selon un gabarit
+    -- (Data/TooltipTemplates.lua). designTemplates.<type> = gabarit modifie dans le concepteur (absent : le gabarit pret)
+    -- designOrigKey : touche qui montre l'infobulle de Blizzard a la place du panneau (none / shift / ctrl / alt)
+    designItems = false, designSpells = false, designUnits = false, designCollection = false, designPreset = "aish", designOrigKey = "alt",
+    -- Animations des infobulles redessinees : fondu + glissement a l'apparition / la disparition
+    animIn = true, animInTime = 0.2, animOffset = 8, animDir = "up", animOut = true, animOutTime = 0.1,
   },
 
   -- Compartiment d'addons, cf. Modules/AddonCompartment.lua : boutons de minimap des addons ranges dans un seul bouton

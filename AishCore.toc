@@ -1,8 +1,8 @@
-## Interface: 120100, 120105, 16001
+## Interface: 120100, 120105, 120107, 16001
 ## Title: AishCore
 ## Notes: Custom UI overlay - resource & health circles, spell effects, auras & procs
 ## Author: Aishuu
-## Version: 4.8.14
+## Version: 4.9
 ## IconTexture: Interface\AddOns\AishCore\Media\logo_icon
 ## X-Curse-Project-ID: 1689788
 ## SavedVariables: AishaddonDB AishUIAuraDB
@@ -41,6 +41,9 @@ Data\TaxiPaths.lua
 Data\SpellHomonyms.lua
 Data\TotemBuffs.lua
 Data\RecipeSources.lua
+Data\RecipeReagents.lua
+Data\MountRarity.lua
+Data\TooltipTemplates.lua
 
 # Engine
 CircularProgress.lua
@@ -79,6 +82,8 @@ Modules\CharacterArmory.lua
 Modules\AFKMode.lua
 Modules\TaxiMode.lua
 Modules\Chat.lua
+Modules\Tooltips.lua
+Modules\TooltipPanel.lua
 Modules\VersionCheck.lua
 Modules\BigCursor.lua
 Modules\MapReveal.lua
@@ -157,6 +162,8 @@ UI\UnitBarsPage.lua
 UI\ActionBarsPage.lua
 UI\CastBarsPage.lua
 UI\ChatPage.lua
+UI\TooltipsPage.lua
+UI\TooltipDesigner.lua
 UI\MenuBarPage.lua
 UI\PriorityBarPage.lua
 UI\AddonCompartmentPage.lua

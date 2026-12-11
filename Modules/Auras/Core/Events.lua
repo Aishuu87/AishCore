@@ -442,6 +442,8 @@ ef:SetScript("OnEvent", function(_, event, arg1, arg2)
 
     elseif event == "PLAYER_REGEN_ENABLED" then
         ns._inCombat = false
+        -- Module Auras coupe : rien a rattraper (le rebuild complet figeait l'image a chaque mob tue)
+        if not (ns.db and ns.db.enabled) then return end
         -- Rattrape un InitAllRenders() saute pendant le combat (ex. reload
         -- pendant un pull) : cf. le guard InCombatLockdown dans
         -- ns.InitAllRenders (Init.lua), qui pose ce flag au lieu de laisser
@@ -450,7 +452,11 @@ ef:SetScript("OnEvent", function(_, event, arg1, arg2)
             ns._pendingRenderInit = false
             pcall(ns.InitAllRenders)
         end
-        ns.BuildWhitelist(); ns.ScanAuras(); ns.UpdateAllFades()
+        -- Rebuild seulement si la liste a change ou si un rebuild a ete saute en combat (cf.
+        -- _auraVariantsDirty, Whitelist.lua) : le rebuild systematique (26 grilles natives) figeait
+        -- l'image a chaque sortie de combat, donc a chaque mob tue.
+        if ns._auraVariantsDirty or not ns._whitelistBuilt then ns.BuildWhitelist() end
+        ns.ScanAuras(); ns.UpdateAllFades()
         -- Fin de combat : programme un wipe idle 5 min plus tard pour nettoyer
         -- les caches si l'user reste inactif. Annulé si re-combat avant.
         ScheduleIdleWipe()

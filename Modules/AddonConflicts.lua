@@ -26,6 +26,12 @@ local RULES = {
   { key = "chat", label = "SETTINGS_CAT_CHAT", addons = {
       { name = "Chattynator" }, { name = "Prat-3.0", label = "Prat" }, { name = "Glass" },
       { name = "EllesmereUIChat", label = "EllesmereUI Chat" }, ElvEntry("chat") } },
+  { key = "tooltips", label = "SETTINGS_CAT_TOOLTIPS", addons = {
+      { name = "TipTac" }, { name = "TinyTooltip" }, { name = "EnhanceQoLTooltip", label = "EnhanceQoL Tooltip" },
+      { name = "EllesmereUIBlizzardSkin", label = "EllesmereUI Blizzard Skin",
+        active = function() return not (EllesmereUIDB and EllesmereUIDB.customTooltips == false) end,
+        disable = function() EllesmereUIDB = EllesmereUIDB or {}; EllesmereUIDB.customTooltips = false end },
+      ElvEntry("tooltip") } },
   { key = "addonCompartment", label = "SETTINGS_CAT_ADDON_COMPARTMENT", addons = {
       { name = "MinimapButtonButton" }, { name = "MBB", label = "MinimapButtonBag" }, { name = "HidingBar" } } },
 }

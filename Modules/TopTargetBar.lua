@@ -438,7 +438,9 @@ local function CreateTargetBar()
 
     local hpFrame = CreateFrame("Frame", "AishCoreTopTargetHP", UIParent)
     hpFrame:SetSize(bgfW, 20)
-    hpFrame:SetFrameStrata("TOOLTIP")
+    -- Strate de la barre (pas TOOLTIP : passait devant les infobulles), au-dessus de ses decorations (niveau +5 / +6)
+    hpFrame:SetFrameStrata("MEDIUM")
+    hpFrame:SetFrameLevel(f:GetFrameLevel() + 20)
     hpFrame:SetPoint(hanchor, bgFull, hanchor, hox, hoy)
 
     local hpTxt = hpFrame:CreateFontString(nil, "OVERLAY")

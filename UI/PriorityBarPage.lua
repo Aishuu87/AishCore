@@ -199,6 +199,10 @@ function ns.BuildPriorityBarPreview(container)
     local d = slots[slotIdx]
     return d and d.stealth and d.stealth[sid] and true or false
   end
+  local function IsReady(slotIdx, sid)
+    local d = slots[slotIdx]
+    return d and d.ready and d.ready[sid] and true or false
+  end
 
   -- Demonstration "en combat" d'un slot du haut ----------------------------------------------------------------
   -- Cycle de 4 : glow rotation / cooldown en cours / glow procs + charges / hors de portee. Raccourci partout.
@@ -399,13 +403,14 @@ function ns.BuildPriorityBarPreview(container)
     return it
   end
 
-  -- Ajoute un sort a un autre slot (depot), en gardant son marquage Camouflage
-  local function AddToSlot(j, sid, stealth)
+  -- Ajoute un sort a un autre slot (depot), en gardant son marquage Camouflage / Glow si disponible
+  local function AddToSlot(j, sid, stealth, ready)
     local ids = { unpack((slots[j] and slots[j].spellIDs) or {}) }
     for _, x in ipairs(ids) do if x == sid then return end end
     ids[#ids + 1] = sid
     PBm.SetSlotSpells(j, ids)
     if stealth then PBm.SetSlotSpellStealth(j, sid, true) end
+    if ready and PBm.SetSlotSpellReady then PBm.SetSlotSpellReady(j, sid, true) end
   end
 
   -- Glisser-deposer, comme sur la barre du grimoire : l'icone suit le curseur. Au-dessus de la colonne = nouvelle
@@ -462,10 +467,10 @@ function ns.BuildPriorityBarPreview(container)
       end
       it._onSettled = function(self) if not IndexOf(D.items, self) then Release(self) end end
       Relayout()
-      local stealth = IsStealth(D.slot, it.sid)
+      local stealth, ready = IsStealth(D.slot, it.sid), IsReady(D.slot, it.sid)
       Commit()
       if p.zone == "slot" and not InCombatLockdown() then
-        AddToSlot(p.target, it.sid, stealth)
+        AddToSlot(p.target, it.sid, stealth, ready)
         Data()
         ShowTop(p.target, true)
       end
@@ -634,13 +639,13 @@ function ns.BuildPriorityBarPreview(container)
     for _, sid in ipairs((slots[p.src] and slots[p.src].spellIDs) or {}) do
       if sid ~= p.sid then ids[#ids + 1] = sid end
     end
-    local stealth = IsStealth(p.src, p.sid)
+    local stealth, ready = IsStealth(p.src, p.sid), IsReady(p.src, p.sid)
     PBm.SetSlotSpells(p.src, ids)
     if p.zone == "slot" then
       local x, y = SlotCenter(tops[p.target])
       Go(g, "x", x); Go(g, "y", y); Go(g, "s", 0.6); Go(g, "a", 0)
       Data()
-      AddToSlot(p.target, p.sid, stealth)
+      AddToSlot(p.target, p.sid, stealth, ready)
     else
       Go(g, "s", 0.4); Go(g, "a", 0)
     end
@@ -694,12 +699,14 @@ function ns.BuildPriorityBarPreview(container)
     if not IsMouseButtonDown("LeftButton") then TopDragEnd(p) end
   end
 
-  -- Options au clic droit : couleur du glow (gauche), Camouflage (dessus), suppression (droite) ------------------
+  -- Options au clic droit : couleur du glow (gauche), Glow si disponible (dessus, Forever), Camouflage (dessous),
+  -- suppression (droite) ------------------------------------------------------------------------------------------
   local function MenuPos(which)
     local bs = menuBtns.color:GetWidth()
     local off = size / 2 + 5 + bs / 2
     if which == "color" then return -off, 0 end
     if which == "remove" then return off, 0 end
+    if which == "eye" then return 0, -off end
     return 0, off
   end
 
@@ -725,6 +732,11 @@ function ns.BuildPriorityBarPreview(container)
     local sc = StealthColor()
     if on then menuBtns.eye._ico:SetVertexColor(sc[1], sc[2], sc[3], 1) else menuBtns.eye._ico:SetVertexColor(0.55, 0.55, 0.55, 1) end
     menuBtns.eye._ring:SetVertexColor(on and sc[1] or 0.3, on and sc[2] or 0.3, on and sc[3] or 0.3, 1)
+    local rd = IsReady(D.slot, it.sid)
+    local rc = SpellColor(it.sid) or Cfg().glowColor or { 1, 0.85, 0, 1 }
+    if rd then menuBtns.ready._ico:SetVertexColor(1, 1, 1, 1) else menuBtns.ready._ico:SetVertexColor(0.45, 0.45, 0.45, 1) end
+    menuBtns.ready._ico:SetDesaturated(not rd)
+    menuBtns.ready._ring:SetVertexColor(rd and rc[1] or 0.3, rd and rc[2] or 0.3, rd and rc[3] or 0.3, 1)
   end
 
   -- Glow du sort edite (sa couleur) et des slots du haut qui l'affichent
@@ -745,7 +757,7 @@ function ns.BuildPriorityBarPreview(container)
     PBm.StartSlotGlow(it, "rot")
     local stealthOK = PBm.StealthClass and PBm.StealthClass()
     for key, b in pairs(menuBtns) do
-      if key ~= "eye" or stealthOK then
+      if (key ~= "eye" or stealthOK) and (key ~= "ready" or ns.IsForever) then
         b:Show()
         local mx, my = MenuPos(key)
         Snap(b, "x", 0); Snap(b, "y", 0); Snap(b, "a", 0); Snap(b, "s", 0.4); b:_Apply()
@@ -809,6 +821,7 @@ function ns.BuildPriorityBarPreview(container)
       end
       menuBtns.color._swatch:SetSize(bs - 9, bs - 9)
       menuBtns.eye._ico:SetSize(bs * 0.66, bs * 0.66)
+      menuBtns.ready._ico:SetSize(bs, bs)
       menuBtns.remove._ico:SetSize(bs * 0.56, bs * 0.56)
       return
     end
@@ -886,6 +899,35 @@ function ns.BuildPriorityBarPreview(container)
       GameTooltip:SetOwner(self, "ANCHOR_TOP", 0, 4)
       GameTooltip:SetText(L["PB_STEALTH_SPELL"], 1, 1, 1)
       GameTooltip:AddLine(L["PB_STEALTH_SPELL_TT"], 0.7, 0.7, 0.7, true)
+      GameTooltip:Show()
+    end)
+
+    -- Forever : glow des que le sort est disponible (ressource, recharge / charge, portee)
+    local rdy = MakeMenuBtn("ready", bs)
+    for _, r in ipairs({ rdy:GetRegions() }) do r:Hide() end   -- pas de cerclage : l'icone seule
+    local rdi = rdy:CreateTexture(nil, "ARTWORK")
+    if C_Texture and C_Texture.GetAtlasInfo and C_Texture.GetAtlasInfo("Campaign-QuestLog-LoreBook-Glow") then
+      rdi:SetAtlas("Campaign-QuestLog-LoreBook-Glow")
+    else
+      rdi:SetTexture("Interface\\Cooldown\\star4")
+      rdi:SetBlendMode("ADD")
+    end
+    rdi:SetPoint("CENTER")
+    rdi:SetSize(bs, bs)
+    rdy._ico = rdi
+    rdy:SetScript("OnClick", function()
+      local it = M.item
+      if not it or InCombatLockdown() or not PBm.SetSlotSpellReady then return end
+      PBm.SetSlotSpellReady(D.slot, it.sid, not IsReady(D.slot, it.sid))
+      Data()
+      RefreshMenuState()
+      ShowTop(D.slot, true)
+    end)
+    rdy:SetScript("OnEnter", function(self)
+      self._ring:SetAlpha(0.6)
+      GameTooltip:SetOwner(self, "ANCHOR_TOP", 0, 4)
+      GameTooltip:SetText(L["PB_READY_SPELL"], 1, 1, 1)
+      GameTooltip:AddLine(L["PB_READY_SPELL_TT"], 0.7, 0.7, 0.7, true)
       GameTooltip:Show()
     end)
 

@@ -753,6 +753,7 @@ local function CreateButton(bar, i, j)
   hl:SetColorTexture(1, 1, 1, 0.15)
   b:SetScript("OnEnter", function(self)
     GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+    if ns.TooltipKind then ns.TooltipKind(self, "spell") end   -- type d'infobulle (Modules/Tooltips.lua)
     if self.invSlot then GameTooltip:SetInventoryItem("player", self.invSlot)
     elseif self.itemID then GameTooltip:SetItemByID(self.itemID) end
     GameTooltip:Show()

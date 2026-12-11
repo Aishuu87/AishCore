@@ -507,7 +507,9 @@ local ticker
 local function Tick()
   local panel = ns.SettingsPanel
   -- GUI minimise : plus de hitbox, les elements retrouvent leur survol normal (ex. tooltip de la barre d'XP)
-  if not panel or not panel:IsShown() or panel._minimized then
+  -- Concepteur d'infobulles ouvert : il couvre le jeu, pas de survol des modules a travers lui
+  local tdw = _G["AishCoreTooltipDesigner"]
+  if not panel or not panel:IsShown() or panel._minimized or (tdw and tdw:IsShown()) then
     HideHighlight()
     HideBoxes()
     return

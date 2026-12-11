@@ -1448,6 +1448,7 @@ local function EnsureSlot(i)
         if _addon.ShowCursorBadge then _addon.ShowCursorBadge(self, "hide") end
         if not self._spellId then return end
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        if _addon.TooltipKind then _addon.TooltipKind(self, "aura") end   -- type d'infobulle (Modules/Tooltips.lua)
         pcall(GameTooltip.SetSpellByID, GameTooltip, self._spellId)
         GameTooltip:Show()
     end)
@@ -2433,6 +2434,7 @@ function MissingBuffs.EnsurePetCombatButton(i)
     btn:SetScript("OnEnter", function(self)
         if not self._spellId then return end
         GameTooltip:SetOwner(self, "ANCHOR_TOP")
+        if _addon.TooltipKind then _addon.TooltipKind(self, "aura") end   -- type d'infobulle (Modules/Tooltips.lua)
         pcall(GameTooltip.SetSpellByID, GameTooltip, self._spellId)
         GameTooltip:Show()
     end)

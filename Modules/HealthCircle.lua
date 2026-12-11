@@ -1104,6 +1104,7 @@ function HealthCircle.SetDraggable(on)
       local c = ns.GetCfg("healthCircle")
       if not (c and c.locked) then self._dragBorder:Show() end
       GameTooltip:SetOwner(self, "ANCHOR_TOP")
+      if ns.TooltipKind then ns.TooltipKind(self, "hud") end   -- type d'infobulle (Modules/Tooltips.lua)
       GameTooltip:SetText(L["RESOURCE_DRAG_TOOLTIP"])
       GameTooltip:Show()
     end)

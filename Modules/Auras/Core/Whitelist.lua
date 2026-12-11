@@ -197,7 +197,9 @@ function ns.LinkAuraVariant(anchorID, auraID)
 end
 
 -- Rebuild apres un nouveau lien, hors combat seulement (AddAuraGroup protege). En combat, le flag
--- _auraVariantsDirty attend le PLAYER_REGEN_ENABLED, qui reconstruit de toute facon.
+-- _auraVariantsDirty attend le PLAYER_REGEN_ENABLED (Events.lua), qui ne reconstruit QUE si ce flag
+-- est pose : il marque aussi une liste modifiee (AutoDiscoverSpell, CDMHooks.lua) et un BuildWhitelist
+-- appele en combat (grilles natives sautees, cf. fin de BuildWhitelist).
 function ns.FlushAuraVariants()
     if not ns._auraVariantsDirty or InCombatLockdown() then return end
     ns._auraVariantsDirty = nil
@@ -514,5 +516,8 @@ function ns.BuildWhitelist()
     if ns.RepositionIconListNativeGridTarget then pcall(ns.RepositionIconListNativeGridTarget) end
     if ns.EnsureIconListNativeGridPet then pcall(ns.EnsureIconListNativeGridPet) end
     if ns.RepositionIconListNativeGridPet then pcall(ns.RepositionIconListNativeGridPet) end
+
+    -- En combat, les Ensure* ci-dessus sortent sans rien creer : rebuild a refaire a la sortie
+    if InCombatLockdown() then ns._auraVariantsDirty = true end
 end
 

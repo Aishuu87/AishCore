@@ -13,6 +13,7 @@ generate_totem_buffs.py
 generate_taxi_paths.py
 generate_orb_font.py
 generate_recipe_sources.py
+generate_recipe_reagents.py
 locale_sheet.py
 
 # Feuilles de traduction exportees (echangees avec les traducteurs, hors depot)
@@ -23,3 +24,5 @@ CHANGELOG.md
 
 # Marqueur "copie de travail de l'auteur" lu par l'installeur
 .aishdev
+generate_mount_rarity.py
+generate_spell_schools.py

@@ -25,9 +25,11 @@ local function Enabled()
   return ns.IsForever and DB() ~= nil and ns.QoLEnabled()
 end
 
+-- Mode manette : filtre coupe. La case ajoutee au menu Filtrer et les recettes inserees dans la liste
+-- taintent le FrameControlsManager (cf. ns.IsGamepadUI) -> focus d'interface bloque, /reload force.
 local function FilterOn()
   local c = ns.GetCfg("comfort") or {}
-  return Enabled() and c.unlearnedRecipes == true
+  return Enabled() and c.unlearnedRecipes == true and not ns.IsGamepadUI()
 end
 
 local LOC_INDEX = ({ frFR = 2, deDE = 3 })[GetLocale()] or 1
@@ -911,6 +913,7 @@ end
 local function Refresh()
   local pf = _G.ProfessionsFrame
   local page = pf and pf.CraftingPage
+  if ns.IsGamepadUI() then return end   -- Init relance par nous : taint (cf. FilterOn)
   if page and page.professionInfo and page:IsVisible() then page:Init(page.professionInfo) end
 end
 
@@ -933,7 +936,7 @@ local function HookMenu()
   if menuHooked or not (Menu and Menu.ModifyMenu) then return end
   menuHooked = true
   Menu.ModifyMenu("MENU_PROFESSIONS_FILTER", function(_, root)
-    if not Enabled() or C_TradeSkillUI.IsNPCCrafting and C_TradeSkillUI.IsNPCCrafting() then return end
+    if not Enabled() or ns.IsGamepadUI() or C_TradeSkillUI.IsNPCCrafting and C_TradeSkillUI.IsNPCCrafting() then return end
     local label = L["RECIPES_UNLEARNED"] or "Unlearned Recipes"
     local function IsOn() return FilterOn() end
     local function Toggle() SetFilter(not FilterOn()) end

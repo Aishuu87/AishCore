@@ -109,7 +109,7 @@ local function GetAuraDataForSpell(unit, spellID, name, cdmInstID)
         local ok, auraData = pcall(C_UnitAuras.GetPlayerAuraBySpellID, spellID)
         if ok and auraData then return auraData end
     end
-    local filter = (unit == "target") and "HARMFUL" or "HELPFUL"
+    local filter = (unit == "target") and "HARMFUL" or (unit == "player" and ns.PlayerAuraFilter and ns.PlayerAuraFilter(spellID)) or "HELPFUL"
     local d = FindAuraInList(unit, filter, spellID, name)
     if d then return d end
     -- Aura du familier sous un autre ID que le sort de la liste (ns.PetAuraSpells.auraIDs)
@@ -470,7 +470,8 @@ local function CollectFromCDM(unit)
             if on == true and not got[spellID] and not pet[spellID] then
                 local name = SpellNameOf(spellID)
                 local entry
-                if _buffByID[spellID] or (name and _buffByName[name]) then
+                if _buffByID[spellID] or (name and _buffByName[name])
+                    or (ns.SelfDebuffSpells and ns.SelfDebuffSpells[spellID]) then   -- debuff sur soi : lecture HARMFUL
                     entry = MakeEntry(unit, spellID, name)
                 end
                 if not entry and (_formByID[spellID] or (name and _formByName[name])) then

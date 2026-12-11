@@ -12,14 +12,12 @@ local L = ns.L
 local KEEP = {
   -- EllesmereUIActionBars : désactivé, AishCore a ses propres barres d'action (Modules/ActionBars.lua)
   EllesmereUIUnitFrames   = true,
-  EllesmereUIResourceBars = true,
   EllesmereUIRaidFrames   = true,
   EllesmereUIQoL          = true,
   EllesmereUIDataBars     = true,
   EllesmereUIBlizzardSkin = true,
   EllesmereUIMinimap      = true,
   -- Forever : modules actifs dans la config d'Aishuu sur ce client (absents en Retail)
-  EllesmereUIQuickdraw         = true,
   EllesmereUIForeverEssentials = true,
 }
 

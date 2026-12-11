@@ -509,12 +509,31 @@ function LE.Apply(ctx, container, catId, colWFn, gap)
     end
   end
 
+  -- Bloc fixe ancre (w._leAfter = identifiant d'un widget) : place sous la rangee de la grille qui contient ce widget
+  local anchored = {}
+  for _, item in ipairs(ctx.flow) do
+    local target = item.kind == "widget" and item.w._leAfter and pool.byId[item.w._leAfter]
+    local grid = target and item.section and grids[item.section]
+    if grid then
+      for gi, g in ipairs(grid) do
+        if g.kind == "row" and tContains(g.widgets, target) then
+          table.insert(grid, gi + 1, { kind = "spacer", h = ROW_GAP, section = item.section, hideIf = item.hideIf })
+          table.insert(grid, gi + 2, item)
+          anchored[item] = true
+          break
+        end
+      end
+    end
+  end
+
   local flow = {}
   for idx, item in ipairs(ctx.flow) do
     local sec = item.section
     local info = sec and sec._leInfo
     local recomposed = sec and grids[sec]
-    if sec and emptied[sec] then
+    if anchored[item] then
+      -- deja place dans la grille de sa section
+    elseif sec and emptied[sec] then
       -- section masquee : en-tete et espacements retires
     elseif recomposed and item._leMovable then
       if idx == info.first then for _, g in ipairs(recomposed) do flow[#flow + 1] = g end end

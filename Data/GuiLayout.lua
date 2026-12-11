@@ -809,10 +809,9 @@ ns.GUI_LAYOUT = {
     } },
     ["SETTINGS_CAMPFIRE_SEC_ITEMS"] = { cols = 5, rows = {
       { [2] = "campfire.itemWidth", [3] = "campfire.itemHeight", [4] = "campfire.itemGap" },
-      { [1] = "__div:3" },
+      { [2] = "campfire.itemCountFont", [3] = "campfire.itemCountSize", [4] = "campfire.itemCountColor" },
       { [2] = "campfire.itemCountPoint", [3] = "campfire.itemCountX", [4] = "campfire.itemCountY" },
-      { [2] = "campfire.itemCountSize", [3] = "campfire.itemCountFont", [4] = "campfire.itemCountColor" },
-      { [2] = "campfire.itemBorder", [3] = "campfire.itemCountOutline", [4] = "campfire.itemBorderColor" },
+      { [2] = "campfire.itemBorder", [3] = "campfire.itemBorderColor", [4] = "campfire.itemCountOutline" },
       { [1] = "__div:2" },
       { [2] = "campfire.itemCdTimer" },
       { [2] = "campfire.itemCdSize", [3] = "campfire.itemCdFont", [4] = "campfire.itemCdOutline" },
@@ -824,8 +823,8 @@ ns.GUI_LAYOUT = {
       { [1] = "campfire.sumX", [2] = "campfire.sumY" },
     } },
     ["SETTINGS_CAMPFIRE_SEC_TIMER"] = { cols = 5, rows = {
-      { [2] = "campfire.timerSize", [3] = "campfire.timerFont", [4] = "campfire.timerOutline" },
-      { [2] = "campfire.timerX", [3] = "campfire.timerY", [4] = "campfire.timerColor" },
+      { [1] = "campfire.timerFont", [2] = "campfire.timerSize", [3] = "campfire.timerColor", [4] = "campfire.timerOutline" },
+      { [1] = "campfire.timerX", [2] = "campfire.timerY" },
     } },
     ["SETTINGS_CAMPFIRE_SEC_SLEEP"] = { cols = 5, rows = {
       { [1] = "campfire.sleepBarColor" },
@@ -860,6 +859,13 @@ ns.GUI_LAYOUT = {
     } },
   },
   unitBars = {
+    ["ttb.position"] = { cols = 4, rows = {
+      { [1] = "slider:$SETTINGS_OFFSET_X@ttb.position", [2] = "slider:$SETTINGS_OFFSET_Y@ttb.position" },
+      { [1] = "subheader:$SETTINGS_SEC_TTB_BLACK_BG@ttb.position", [2] = "__div:6" },
+      { [1] = "slider:$SETTINGS_WIDTH@ttb.position", [2] = "slider:$SETTINGS_HEIGHT@ttb.position", [3] = "slider:$SETTINGS_OFFSET_X@ttb.position#2", [4] = "slider:$SETTINGS_OFFSET_Y@ttb.position#2" },
+      { [1] = "subheader:$SETTINGS_SEC_TTB_COLORED_BAR@ttb.position", [2] = "__div:7" },
+      { [1] = "slider:$SETTINGS_WIDTH@ttb.position#2", [2] = "slider:$SETTINGS_HEIGHT@ttb.position#2", [3] = "slider:$SETTINGS_OFFSET_X@ttb.position#3", [4] = "slider:$SETTINGS_OFFSET_Y@ttb.position#3" },
+    } },
     ["UNITBARS_SEC_DOTS"] = { cols = 4, rows = {
       { [1] = "check:$UNITBARS_SHOW_DOTS@$UNITBARS_SEC_DOTS" },
       { [1] = "dropdown:$UNITBARS_DOT_SHAPE@$UNITBARS_SEC_DOTS", [2] = "align:?@$UNITBARS_SEC_DOTS", [3] = "slider:$UNITBARS_DOT_GAP@$UNITBARS_SEC_DOTS" },
@@ -1002,6 +1008,75 @@ ns.GUI_LAYOUT = {
       { [1] = "chat.timestamps" },
       { [1] = "chat.timestampFormat", [2] = "chat.timestampColor" },
       { [1] = "chat.timestampHover" },
+    } },
+  },
+  tooltips = {
+    __titles = {
+      ["TOOLTIP_SEC_DESIGNER"] = { frFR = "EDITEUR D'INFOBULLES", enUS = "Tooltip Editor" },
+    },
+    ["ADDONCOMP_SEC_POSITION"] = { cols = 5, rows = {
+      { [1] = "tooltips.scale", [2] = "tooltips.anchor" },
+      { [2] = "tooltips.cursorSide", [3] = "tooltips.cursorX", [4] = "tooltips.cursorY" },
+      { [2] = "tooltips.fixedPoint", [3] = "tooltips.fixedX", [4] = "tooltips.fixedY" },
+    } },
+    ["CHAT_SEC_ANIM"] = { cols = 5, rows = {
+      { [1] = "tooltips.animIn", [2] = "tooltips.animOut", [3] = "tooltips.animDir" },
+      { [1] = "tooltips.animInTime", [2] = "tooltips.animOutTime", [3] = "tooltips.animOffset" },
+    } },
+    ["CHAT_SEC_TEXT"] = { cols = 5, rows = {
+      { [1] = "tooltips.textAdvanced", [3] = "tooltips.shadow" },
+      { [1] = "tooltips.font", [2] = "tooltips.outline" },
+      { [1] = "tooltips.headerSize", [2] = "tooltips.textSize", [3] = "tooltips.smallSize" },
+      { [1] = "subheader:$TOOLTIP_FIELD_HEADER" },
+      { [1] = "tooltips.hdrFont", [2] = "tooltips.hdrOutline", [3] = "tooltips.headerSize#2", [4] = "tooltips.hdrColor" },
+      { [1] = "subheader:$TOOLTIP_FIELD_TEXT" },
+      { [1] = "tooltips.txtFont", [2] = "tooltips.txtOutline", [3] = "tooltips.textSize#2", [4] = "tooltips.txtColor" },
+      { [1] = "subheader:$TOOLTIP_FIELD_SMALL" },
+      { [1] = "tooltips.smlFont", [2] = "tooltips.smlOutline", [3] = "tooltips.smallSize#2", [4] = "tooltips.smlColor" },
+      { [1] = "tooltips.lblColor" },
+    } },
+    ["EXTRABARS_VISIBILITY"] = { cols = 5, rows = {
+      { [1] = "tooltips.visMode.always", [2] = "tooltips.visMode.ooc", [3] = "tooltips.visMode.combat", [4] = "tooltips.visAdvanced" },
+      { [1] = "__div:2" },
+      { [1] = "tooltips.peekKey", [2] = "tooltips.showIDs", [3] = "tooltips.showExtras" },
+    }, labels = {
+      ["tooltips.peekKey"] = { frFR = "Forcer l'affichage avec la touche", enUS = "Force display with key" },
+    } },
+    ["TOOLTIP_KIND_UNIT"] = { cols = 5, rows = {
+      { [1] = "tooltips.classColorNames", [2] = "tooltips.hideTitles", [3] = "tooltips.afkTag" },
+      { [1] = "tooltips.realm", [2] = "tooltips.levelColor", [3] = "tooltips.hidePvP", [4] = "tooltips.hideFaction" },
+      { [1] = "tooltips.guildRank", [2] = "tooltips.guildColorMine", [3] = "tooltips.guildColor" },
+      { [1] = "tooltips.showRole", [2] = "tooltips.showTarget", [3] = "tooltips.showInspect" },
+      { [1] = "tooltips.showMythic", [3] = "tooltips.showMount" },
+    } },
+    ["TOOLTIP_SEC_BACKGROUND"] = { cols = 5, rows = {
+      { [1] = "tooltips.bgTexture", [2] = "tooltips.bgColor", [3] = "tooltips.bgPad", [4] = "tooltips.bgEdge" },
+      { [1] = "tooltips.borderMode", [2] = "tooltips.borderColor", [3] = "tooltips.borderSize", [4] = "tooltips.borderByContent" },
+    }, labels = {
+      ["tooltips.borderMode"] = { frFR = "Couleur du contour", enUS = "Border color" },
+    } },
+    ["TOOLTIP_SEC_DECOR"] = { cols = 5, rows = {
+      { [1] = "tooltips.showIcon" },
+      { [1] = "tooltips.iconSize" },
+      { [1] = "__div:1" },
+      { [1] = "tooltips.showGlow" },
+      { [1] = "tooltips.glowStyle", [2] = "tooltips.glowHeight", [3] = "tooltips.glowAlpha" },
+    } },
+    ["TOOLTIP_SEC_DESIGNER"] = { cols = 5, rows = {
+      { [1] = "tooltips.designItems", [2] = "tooltips.designSpells", [3] = "tooltips.designUnits" },
+      { [1] = "tooltips.designPreset", [2] = "tooltips.designOrigKey" },
+    }, labels = {
+      ["tooltips.designItems"] = { frFR = "Customiser les objets", enUS = "Customize items" },
+      ["tooltips.designSpells"] = { frFR = "Customiser les sorts", enUS = "Customize spells" },
+      ["tooltips.designUnits"] = { frFR = "Customiser les unités", enUS = "Customize units" },
+    } },
+    ["TOOLTIP_SEC_HEALTH"] = { cols = 5, rows = {
+      { [1] = "tooltips.showHealthBar" },
+      { [1] = "tooltips.healthTexture", [2] = "tooltips.healthHeight", [3] = "tooltips.healthPos", [4] = "tooltips.healthClassColor" },
+    } },
+    ["TOOLTIP_SEC_SPELLS_ITEMS"] = { cols = 5, rows = {
+      { [1] = "tooltips.spellTitleThemed" },
+      { [1] = "tooltips.itemCount" },
     } },
   },
 }

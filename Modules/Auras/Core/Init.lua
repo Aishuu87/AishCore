@@ -148,7 +148,8 @@ function ns.ApplyAdminOverrides(spells)
     for spellID, o in pairs(ov) do
         local info = spells[spellID]
         if info then
-            if o.source then info.source = o.source end
+            -- Debuff sur soi (ns.SelfDebuffSpells) : reste cote joueur, un ancien classement "debuff" l'enverrait sur la cible
+            if o.source and not (ns.SelfDebuffSpells and ns.SelfDebuffSpells[spellID]) then info.source = o.source end
             -- o.deleted est toujours un booléen explicite ici (jamais nil, cf. SetAdminDeletedOverride) :
             -- même décoché (false), ce choix doit prévaloir sur une suppression codée en dur ci-dessus.
             if o.deleted ~= nil then info._adminDeleted = o.deleted or nil end

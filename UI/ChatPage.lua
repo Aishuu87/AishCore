@@ -93,7 +93,7 @@ function ns.BuildChatPage(container, W, NewLayout)
   -- Bloc epingle : titre + interrupteur, apercu (faux tchat en boucle, cf. Chat.CreatePreview) et mode test du survol
   local TITLE_H, PREVIEW_H = 30, 190
   local pin = CreateFrame("Frame", nil, container)
-  local title = SW.CreateSectionHeader(pin, L["SETTINGS_CAT_CHAT"] .. " (Beta)", W)
+  local title = SW.CreateSectionHeader(pin, L["SETTINGS_CAT_CHAT"], W)
   title:SetPoint("TOPLEFT", pin, "TOPLEFT", 0, 0)
   ctx:PinnedTitle(title, pin)
   local box = CreateFrame("Frame", nil, pin, "BackdropTemplate")

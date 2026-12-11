@@ -77,6 +77,7 @@ local function Aura_OnEnter(self)
   if not self.auraInstanceID then return end
   if not self._unit then return end
   GameTooltip:SetOwner(self, "ANCHOR_BOTTOMLEFT", 0, -2)
+  if ns.TooltipKind then ns.TooltipKind(self, "aura") end   -- type d'infobulle (Modules/Tooltips.lua)
   if self._filter == "HELPFUL" then
     GameTooltip:SetUnitBuffByAuraInstanceID(self._unit, self.auraInstanceID)
   else

@@ -1,4 +1,4 @@
-﻿-- Modules/ResourceCircle.lua : Cercle de ressource primaire (dynamique par classe/spec)
+-- Modules/ResourceCircle.lua : Cercle de ressource primaire (dynamique par classe/spec)
 local addonName, ns = ...
 local L = ns.L
 
@@ -3085,6 +3085,7 @@ function ResourceCircle.SetDraggable(on)
       local c = ns.GetCfg("resourceCircle")
       if not (c and c.locked) then self._dragBorder:Show() end
       GameTooltip:SetOwner(self, "ANCHOR_TOP")
+      if ns.TooltipKind then ns.TooltipKind(self, "hud") end   -- type d'infobulle (Modules/Tooltips.lua)
       GameTooltip:SetText(L["RESOURCE_DRAG_TOOLTIP"])
       GameTooltip:Show()
     end)

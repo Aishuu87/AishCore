@@ -1216,6 +1216,7 @@ local function GetModKey(dbKey)
     afkMode                    = "AFKMode",
     taxiMode                   = "TaxiMode",
     chat                       = "Chat",
+    tooltips                   = "Tooltips",
     bigCursor                  = "BigCursor",
     stealthMode                = "StealthMode",
     campfire                   = "Campfire",
@@ -3732,6 +3733,11 @@ end
 -- BUILD : Tchat : page dans UI/ChatPage.lua (hors du chunk principal), logique dans Modules/Chat.lua
 function Build.Chat(container)
   if ns.BuildChatPage then ns.BuildChatPage(container, CONTENT_W, NewLayout) end
+end
+
+-- BUILD : Infobulles : page dans UI/TooltipsPage.lua, logique dans Modules/Tooltips.lua
+function Build.Tooltips(container)
+  if ns.BuildTooltipsPage then ns.BuildTooltipsPage(container, CONTENT_W, NewLayout) end
 end
 
 -- BUILD : Numero de Groupe (raid uniquement) : vignette + texte, page separee dans "Cadres d'unites" (pas une sous-section de Barres de Vie).
@@ -12233,6 +12239,7 @@ local MODULE_CATEGORIES = {
     key = "unitFrames", label = L["SETTINGS_GROUP_INTERFACE"],
     modules = {
       ModEntry("chat", L["SETTINGS_CAT_CHAT"], "chat", "enabled", L["CHAT_ENABLE_TT"]),
+      ModEntry("tooltips", L["SETTINGS_CAT_TOOLTIPS"], "tooltips", "enabled", L["TOOLTIP_ENABLE_TT"]),
       (function()
         local m = ModEntry("unitBars", L["SETTINGS_CAT_HEALTH_BARS"], "unitBars", "enabled")
         m.children = {
@@ -15229,6 +15236,12 @@ local CATEGORIES = {
     build = Build.Chat,
   },
   {
+    id    = "tooltips",
+    label = L["SETTINGS_CAT_TOOLTIPS"],
+    icon  = "Interface\\Icons\\INV_Scroll_03",
+    build = Build.Tooltips,
+  },
+  {
     id    = "afkMode",
     label = L["SETTINGS_CAT_AFK_MODE"],
     icon  = "Interface\\Icons\\INV_Misc_PocketWatch_01",
@@ -15382,7 +15395,7 @@ ns.PruneUnavailable(CATEGORIES)
 local SIDEBAR_GROUPS = {
   { label = L["SETTINGS_GROUP_GLOBAL"],      ids = { "profiles", "modulesOverview", "colors", "patchNotes", "heroicSupport" } },
   -- Interface : les gros elements de l'ecran hors HUD / combat (tchat, cadres d'unites, ecrans AFK et taxi)
-  { label = L["SETTINGS_GROUP_INTERFACE"],   ids = { "chat", "unitBars", "castBars", "afkMode", "taxiMode" } },
+  { label = L["SETTINGS_GROUP_INTERFACE"],   ids = { "chat", "tooltips", "unitBars", "castBars", "afkMode", "taxiMode" } },
   { label = L["SETTINGS_GROUP_COMBAT"],      ids = { "actionBars", "resourceCircle", "priorityBar", "rotationHelper", "cdmAppearance", "cdmLayout" } },
   { label = L["SETTINGS_GROUP_WORLD"],       ids = { "outOfCombat", "wellFed", "campfire", "fishing", "stealthMode", "xpBar", "extraBars", "skyriding", "characterArmory" } },
   { label = L["SETTINGS_GROUP_AURAS_PROCS"], ids = { "aurasTracked", "aurasIconlist", "aurasFreebars", "aurasIcons", "aurasCirclebars", "aurasTotems", "aurasMissingBuffs", "movementBuffs" } },

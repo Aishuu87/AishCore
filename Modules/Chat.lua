@@ -1157,7 +1157,7 @@ end
 -- Abandon : ancres d'origine reposees, seulement la ou l'animation est encore maitre de l'ancre
 function Anim.Drop(st)
   Anim.Pts(st, function(pt)
-    if Anim.Ours(st, pt[1], pt[2]) then pt[1]:SetPoint(pt[2], pt[3], pt[4], pt[5], pt[6]) end
+    if Anim.Ours(st, pt[1], pt[2]) then pcall(pt[1].SetPoint, pt[1], pt[2], pt[3], pt[4], pt[5], pt[6]) end
   end)
   st.push, st.slide, st.wr = nil, nil, nil
 end
@@ -1170,10 +1170,14 @@ function Anim.Apply(st)
   if stale then Anim.Drop(st); return end
   local wr = st.wr or setmetatable({}, { __mode = "k" })
   st.wr = wr
+  local home = st.home or setmetatable({}, { __mode = "k" })
+  st.home = home
   local function Set(pt, x, y)
-    pt[1]:SetPoint(pt[2], pt[3], pt[4], x, y)
+    pcall(pt[1].SetPoint, pt[1], pt[2], pt[3], pt[4], x, y)   -- jamais d'erreur ici : l'animation resterait figee
     wr[pt[1]] = wr[pt[1]] or {}
     wr[pt[1]][pt[2]] = { pt[3], x, y }
+    home[pt[1]] = home[pt[1]] or {}
+    home[pt[1]][pt[2]] = { pt[3], pt[4], pt[5], pt[6], x, y }
   end
   local pOff = push and push.cur or 0
   local sx = slide and slide.cur or 0
@@ -1187,6 +1191,25 @@ function Anim.Apply(st)
       if not (pushed and pt.ext) then Set(pt, pt[5] - sx, pt[6]) end
     end
     for _, pt in ipairs(slide.deps) do Set(pt, pt[5] + sx, pt[6]) end
+  end
+end
+
+-- Filet (au repos, chaque seconde) : une ancre encore a notre derniere ecriture, hors origine, a ete laissee en
+-- cours d'animation (etat perdu) -> ligne du bas decalee a gauche jusqu'au /reload. Origine reposee. Ancre reprise
+-- par Blizzard (valeurs differentes) ou secrete : laissee telle quelle.
+function Anim.Repair(st)
+  local home = st.home
+  if not home or st.push or st.slide then return end
+  st.home = nil
+  for obj, pts in pairs(home) do
+    for i = 1, obj:GetNumPoints() do
+      local p, rel, rp, x, y = obj:GetPoint(i)
+      local h = not Secret(p, rel, rp, x, y) and pts[p]
+      if h and rel == h[1] and (math.abs(h[5] - h[3]) > 0.01 or math.abs(h[6] - h[4]) > 0.01)
+        and math.abs((x or 0) - h[5]) < 0.01 and math.abs((y or 0) - h[6]) < 0.01 then
+        pcall(obj.SetPoint, obj, p, rel, rp, h[3], h[4])
+      end
+    end
   end
 end
 
@@ -2213,7 +2236,6 @@ local function EachFrameUpdate(elapsed)
   for cf, st in pairs(S) do
     if st.skinned then
       st.dt = elapsed
-      if st.push or st.slide then Anim.Step(cf, st, elapsed) end
       if st.unread and (cf == sel or cf:IsVisible()) then st.unread = nil end
       -- Saisie au repos (style "une saisie par onglet" : Blizzard la laisse affichee a 35 %) : cachee tant qu'on
       -- ne tape pas (Entree l'ouvre), survol compris ; alpha tenu ici (Blizzard le repose)
@@ -2377,7 +2399,17 @@ watcher:SetScript("OnUpdate", function(_, elapsed)
     local a = f:GetAlpha()
     if not Secret(a) and a ~= 0 then f:SetAlpha(0) end
   end
-  if On() then EachFrameUpdate(elapsed) end
+  if On() then
+    -- Animations des lignes d'abord, chacune protegee : une erreur ailleurs dans la boucle de l'image ne doit
+    -- pas figer une ligne en plein glissement (decalee a gauche, coupee)
+    for cf, st in pairs(S) do
+      if st.skinned and (st.push or st.slide) and not pcall(Anim.Step, cf, st, elapsed) then
+        pcall(Anim.Drop, st)
+        st.push, st.slide, st.wr = nil, nil, nil
+      end
+    end
+    EachFrameUpdate(elapsed)
+  end
   tick = tick + elapsed
   if tick < 0.05 then return end
   local dt = tick
@@ -2391,6 +2423,7 @@ watcher:SetScript("OnUpdate", function(_, elapsed)
     ForEachFrame(function(cf)
       local st = S[cf]
       if st and st.skinned then ApplyMute(cf, st, c) end   -- onglet renomme / reglage change
+      if st and st.home then Anim.Repair(st) end
       if not (st and st.skinned) then
         SkinFrame(cf)
       elseif not st.isCombat then
@@ -2514,7 +2547,9 @@ local function CopyFrame()
   local f = CreateFrame("Frame", "AishCoreChatCopy", UIParent, "BackdropTemplate")
   f:SetSize(620, 380)
   f:SetPoint("CENTER", 0, 60)
-  f:SetFrameStrata("DIALOG")
+  -- Au-dessus de tout le reste (GUI d'AishCore en DIALOG, concepteur d'infobulles en FULLSCREEN)
+  f:SetFrameStrata("FULLSCREEN_DIALOG")
+  f:SetToplevel(true)
   f:SetMovable(true)
   f:EnableMouse(true)
   f:RegisterForDrag("LeftButton")
@@ -2591,6 +2626,7 @@ local function OpenCopy(title, text, small, cf)
   f.sf:SetVerticalScroll(0)
   f.eb:SetText(text)
   f:Show()
+  f:Raise()
   f.eb:SetFocus()
   f.eb:HighlightText()
   if small then f.sf:SetVerticalScroll(0) else

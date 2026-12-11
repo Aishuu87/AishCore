@@ -1397,7 +1397,7 @@ function ns.EnsureIconsNativeGrid()
         if not iconsPerSpellGroups[spellID] then
             local groupKey = "aishIconsFlow_" .. tostring(spellID)
             local okAdd, errAdd = pcall(function()
-                c:AddAuraGroup(groupKey, "HELPFUL", {
+                c:AddAuraGroup(groupKey, ns.PlayerAuraFilter(spellID), {
                     maxFrameCount = 1,
                     candidateFilters = { includeSpellIDs = { [spellID] = true } },
                     initializeFrame = function(auraButton)
@@ -2679,7 +2679,7 @@ function ns.EnsureCircleBarsNativeGrid()
             local groupKey = "aishCircleBarsFlow_" .. tostring(spellID)
             local si = ns.GetStyleInfo(spellID)
             local okAdd, errAdd = pcall(function()
-                c:AddAuraGroup(groupKey, "HELPFUL", {
+                c:AddAuraGroup(groupKey, ns.PlayerAuraFilter(spellID), {
                     maxFrameCount = 1,
                     candidateFilters = { includeSpellIDs = { [spellID] = true } },
                     -- Champ "layout" partage par TOUS les groupes de ce
@@ -3743,7 +3743,7 @@ function ns.EnsureFreeBarsNativeGrid()
             local groupKey = "aishFreeBarsFlow_" .. tostring(spellID)
             local si = ns.GetStyleInfo(spellID)
             local okAdd, errAdd = pcall(function()
-                c:AddAuraGroup(groupKey, "HELPFUL", {
+                c:AddAuraGroup(groupKey, ns.PlayerAuraFilter(spellID), {
                     maxFrameCount = 1,
                     candidateFilters = { includeSpellIDs = { [spellID] = true } },
                     layout = { elementSpacing = rg, lineSpacing = rg, elementWidth = rowW, elementHeight = rowH, layoutIndex = 1 },
@@ -5257,7 +5257,7 @@ function IL.Sync(main, groupsL, unit, filter, keyPrefix, accept, pool, isTarget,
                 local isLeft = (column ~= "R")
                 local groupKey = keyPrefix .. tostring(spellID)
                 if not groups[spellID] then
-                    IL.AddGroup(container, groupKey, filter, spellID, isLeft, elemW, elemH, rg, pool, isTarget, column and 0 or rg)
+                    IL.AddGroup(container, groupKey, (unit == "player") and ns.PlayerAuraFilter(spellID) or filter, spellID, isLeft, elemW, elemH, rg, pool, isTarget, column and 0 or rg)
                     groups[spellID] = true
                     iconListFlowGroupAdded = true
                 else

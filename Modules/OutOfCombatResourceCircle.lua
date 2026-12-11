@@ -1,4 +1,4 @@
-﻿-- Modules/OutOfCombatResourceCircle.lua : Cercle de ressource hors combat
+-- Modules/OutOfCombatResourceCircle.lua : Cercle de ressource hors combat
 -- Même fonctionnement que ResourceCircle, visible uniquement hors combat ; secondary dots sans runes DK.
 
 local addonName, ns = ...
@@ -1261,6 +1261,7 @@ function OutOfCombatResourceCircle.SetDraggable(on)
       local c = ns.GetCfg("outOfCombatResourceCircle")
       if not (c and c.locked) then self._dragBorder:Show() end
       GameTooltip:SetOwner(self, "ANCHOR_TOP")
+      if ns.TooltipKind then ns.TooltipKind(self, "hud") end   -- type d'infobulle (Modules/Tooltips.lua)
       GameTooltip:SetText(L["RESOURCE_DRAG_TOOLTIP"])
       GameTooltip:Show()
     end)
