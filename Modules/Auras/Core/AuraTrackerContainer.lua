@@ -509,6 +509,51 @@ end
 local testPerSpellContainer
 local testPerSpellGroupsAdded = {}
 
+-- /aishdebug testfilter <spellID> : un conteneur natif "player" par filtre (carres colores au centre de
+-- l'ecran, libelles au-dessus). Le carre qui apparait dit quel filtre lie l'aura (ex. debuff sur soi).
+ns._testFilterBoxes = ns._testFilterBoxes or {}
+function ns.DebugTestFilters(sid)
+    local P = function(s) print("|cff33aaff[TestFilter]|r " .. s) end
+    if InCombatLockdown and InCombatLockdown() then P("|cffff4444refuse en combat|r"); return end
+    local FILTERS = { { "HARMFUL", { 1, 0.2, 0.2 } }, { "HARMFUL|PLAYER", { 1, 0.8, 0.1 } }, { "HELPFUL", { 0.2, 0.6, 1 } } }
+    for i, f in ipairs(FILTERS) do
+        local key = f[1] .. "_" .. sid
+        if not ns._testFilterBoxes[key] then
+            local ok, c = pcall(CreateFrame, "AuraContainer", nil, UIParent, "CustomAuraContainerTemplate")
+            if not ok or not c then P("echec CreateFrame AuraContainer : " .. tostring(c)); return end
+            ns._testFilterBoxes[key] = c
+            c:SetSize(80, 80)
+            c:SetPoint("CENTER", UIParent, "CENTER", (i - 2) * 120, 150)
+            c:SetFrameStrata("TOOLTIP")
+            pcall(c.SetEnabled, c, true)
+            pcall(c.SetUnit, c, "player")
+            c:Show()
+            local lbl = UIParent:CreateFontString(nil, "OVERLAY")
+            lbl:SetFont(_addon.FONT_FALLBACK or "Fonts\\2002.TTF", 12, "OUTLINE")
+            lbl:SetPoint("BOTTOM", c, "TOP", 0, 4)
+            lbl:SetText(f[1])
+            local col = f[2]
+            local okAdd, errAdd = pcall(function()
+                c:AddAuraGroup("aishTestFilter_" .. i .. "_" .. sid, f[1], {
+                    maxFrameCount = 1,
+                    candidateFilters = { includeSpellIDs = { [sid] = true } },
+                    layout = { elementSpacing = 0, lineSpacing = 0, elementWidth = 80, elementHeight = 80, layoutIndex = 1 },
+                    initializeFrame = function(auraButton)
+                        pcall(function()
+                            auraButton:SetSize(80, 80)
+                            local bg = auraButton:CreateTexture(nil, "BACKGROUND")
+                            bg:SetAllPoints(); bg:SetColorTexture(col[1], col[2], col[3], 0.8)
+                        end)
+                    end,
+                })
+            end)
+            P(string.format("%s : AddAuraGroup ok=%s%s", f[1], tostring(okAdd), okAdd and "" or (" err=" .. tostring(errAdd))))
+            if c.UpdateAllAuras then pcall(c.UpdateAllAuras, c) end
+        end
+    end
+    P("Carres au-dessus du centre : rouge = HARMFUL, jaune = HARMFUL|PLAYER, bleu = HELPFUL. /reload pour les retirer.")
+end
+
 function ns.DebugTestPerSpellGroup(spellIDs)
     local P = function(s) print("|cff33aaff[TestPerSpell]|r " .. s) end
     if not spellIDs or #spellIDs < 2 then
@@ -1004,7 +1049,8 @@ local function DestHasPlayerBuffs(dest)
     for id, info in pairs(wl) do
         local own = spells and spells[id]
         if own and own.enabled and own.destinations and own.destinations[dest]
-           and own.source ~= "debuff" and not (ns.GetPetAuraUnit and ns.GetPetAuraUnit(id)) then
+           and own.source ~= "debuff" and not (ns.GetPetAuraUnit and ns.GetPetAuraUnit(id))
+           and not (ns.SelfDebuffSpells and ns.SelfDebuffSpells[id]) then   -- debuff sur soi : ligne des debuffs
             return true
         end
     end
@@ -1397,7 +1443,7 @@ function ns.EnsureIconsNativeGrid()
         if not iconsPerSpellGroups[spellID] then
             local groupKey = "aishIconsFlow_" .. tostring(spellID)
             local okAdd, errAdd = pcall(function()
-                c:AddAuraGroup(groupKey, ns.PlayerAuraFilter(spellID), {
+                ns.AddPlayerAuraGroup(c, "icons", spellID, groupKey, {
                     maxFrameCount = 1,
                     candidateFilters = { includeSpellIDs = { [spellID] = true } },
                     initializeFrame = function(auraButton)
@@ -2679,7 +2725,7 @@ function ns.EnsureCircleBarsNativeGrid()
             local groupKey = "aishCircleBarsFlow_" .. tostring(spellID)
             local si = ns.GetStyleInfo(spellID)
             local okAdd, errAdd = pcall(function()
-                c:AddAuraGroup(groupKey, ns.PlayerAuraFilter(spellID), {
+                ns.AddPlayerAuraGroup(c, "freebars", spellID, groupKey, {
                     maxFrameCount = 1,
                     candidateFilters = { includeSpellIDs = { [spellID] = true } },
                     -- Champ "layout" partage par TOUS les groupes de ce
@@ -3743,7 +3789,7 @@ function ns.EnsureFreeBarsNativeGrid()
             local groupKey = "aishFreeBarsFlow_" .. tostring(spellID)
             local si = ns.GetStyleInfo(spellID)
             local okAdd, errAdd = pcall(function()
-                c:AddAuraGroup(groupKey, ns.PlayerAuraFilter(spellID), {
+                ns.AddPlayerAuraGroup(c, "circlebars", spellID, groupKey, {
                     maxFrameCount = 1,
                     candidateFilters = { includeSpellIDs = { [spellID] = true } },
                     layout = { elementSpacing = rg, lineSpacing = rg, elementWidth = rowW, elementHeight = rowH, layoutIndex = 1 },
@@ -5202,7 +5248,7 @@ end
 -- Un AddAuraGroup dedie (un sort, un bouton) dans le conteneur donne.
 function IL.AddGroup(container, groupKey, filter, spellID, isLeft, elemW, elemH, rg, pool, isTarget, elemSpacing)
     local okAdd, errAdd = pcall(function()
-        container:AddAuraGroup(groupKey, filter, {
+        local opts = {
             maxFrameCount = 1,
             candidateFilters = { includeSpellIDs = { [spellID] = true } },
             layout = { elementSpacing = elemSpacing or rg, lineSpacing = rg, elementWidth = elemW, elementHeight = elemH, layoutIndex = 1 },
@@ -5216,7 +5262,13 @@ function IL.AddGroup(container, groupKey, filter, spellID, isLeft, elemW, elemH,
                     ILDBG(string.format("|cffff4444initializeFrame%s (Icon List, sort %d): creation des widgets a echoue -- err=%s|r", isTarget and " cible" or "", spellID, tostring(errBuild)))
                 end
             end,
-        })
+        }
+        -- Joueur : debuff sur soi (Forever) rendu en Lua, cf. SelfDebuffs.lua
+        if not isTarget and ns.AddPlayerAuraGroup and ns.SelfDebuffSpells and ns.SelfDebuffSpells[spellID] then
+            ns.AddPlayerAuraGroup(container, "iconlist", spellID, groupKey, opts)
+        else
+            container:AddAuraGroup(groupKey, filter, opts)
+        end
     end)
     if not okAdd then
         ILDBG(string.format("|cffff4444AddAuraGroup DEDIE%s (Icon List, sort %d) a echoue -- err=%s|r", isTarget and " cible" or "", spellID, tostring(errAdd)))

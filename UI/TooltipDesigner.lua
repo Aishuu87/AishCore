@@ -2229,7 +2229,7 @@ function TD.Toggle()
 end
 
 SLASH_AISHTOOLTIP1 = "/aishtooltip"
-SLASH_AISHTOOLTIP2 = "/att"   -- raccourci
+-- (pas de raccourci /att : commande de All The Things)
 -- /aishtooltip debug : etat du panneau d'apercu (fenetre ouverte)
 local function Diag(name, f)
   if not f then print("  " .. name .. " = nil"); return end

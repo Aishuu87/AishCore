@@ -430,3 +430,14 @@ ajoutées par les addons n'ont pas de donnée -> `extras`.
   (`AuctionSuffix`, dans `ClassifyItem0`) ; libellé remplacé par `TOOLTIP_AUCTION`, nombre de la pile gardé.
 - Pas de ligne reconnue : prix lu par l'API (`Auctionator.API.v1.GetAuctionPriceByItemLink/ID`, sinon
   `TSM_API.GetCustomPriceValue("DBMarket")`) → `AddOurs`. Les lignes propres à TSM restent dans `extras`.
+
+## Textes libres traduits et lignes d'enchères des addons
+
+- `TP.LocText` : libellés (`label`), intitulés de séparateur (`divText`) et cellules (`cl1` / `cl2`) passent par un
+  glossaire (`GLOSSARY` dans `TooltipPanel.lua`, mots `L["TTD_W_*"]`). Le texte hors codes (`%v`, `%l`, `%1`...) est
+  comparé en entier, sans casse ni accents : « Enchères %v » → « Auction %v » sur un client anglais. Mot inconnu ou
+  phrase composée : inchangé. Nouveau mot : ajouter ses variantes au glossaire et la clé dans les Locales.
+- Lignes d'enchères : une seule. Ligne « Enchère » d'Auctionator (libellé exact, `TP.AuctionSuffix`), sinon
+  valeur par API (`TP.AuctionPrice` : Auctionator, TSM DBMarket / DBMinBuyout / DBRecent, Auctioneer `GetMarketValue` (rien sans scan ; son SimpleAuction = marchand x3, non repris), MakeSpace `Data.AuctionPriceCeiling` / `AuctionLone`, pas `AuctionAboveCap`). Les autres
+  lignes à somme des addons (Informant, Auctioneer, TSM...) restent dans « Lignes d'autres addons » (extras) : une règle « toute
+  somme = enchères » a été essayée puis retirée (une dizaine de lignes sur Forever).

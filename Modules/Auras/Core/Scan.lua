@@ -395,6 +395,55 @@ function ns.DebugUntrackedBuffs()
         local ok, _, active, _, sid = pcall(GetShapeshiftFormInfo, i)
         P(string.format("  #%d  %s  id=%s  actif=%s", i, tostring(sid and SpellNameOf(sid)), tostring(sid), tostring(active)))
     end
+    -- Debuffs sur soi (ns.SelfDebuffSpells) : etat complet, du classement a l'entree de scan
+    P("Debuffs du joueur :")
+    for i = 1, 40 do
+        local ok, d = pcall(C_UnitAuras.GetAuraDataByIndex, "player", i, "HARMFUL")
+        if not (ok and d) then break end
+        P(string.format("  %s  id=%s  duree=%s", tostring(d.name), tostring(d.spellId), tostring(d.duration)))
+    end
+    local spellsSD = ns.GetSpecSpells and ns.GetSpecSpells() or EMPTY
+    for sid in pairs(ns.SelfDebuffSpells or EMPTY) do
+        local info = spellsSD[sid]
+        local n = SpellNameOf(sid)
+        P(string.format("Debuff sur soi %s (%d) : dans la liste=%s  source=%s  active=%s  anyWL=%s",
+            tostring(n), sid, tostring(info ~= nil), tostring(info and info.source), tostring(info and info.enabled),
+            tostring(ns.anyWhitelist and ns.anyWhitelist[sid])))
+        local dests = {}
+        for dest, wl in pairs(ns.whitelistByDest or EMPTY) do
+            if type(wl) == "table" and wl[sid] then dests[#dests + 1] = dest end
+        end
+        P("  destinations : " .. (#dests > 0 and table.concat(dests, ", ") or "aucune"))
+        for id, i2 in pairs(spellsSD) do
+            if id ~= sid and n and i2.name == n then
+                P(string.format("  autre entree de meme nom : %d  source=%s  active=%s", id, tostring(i2.source), tostring(i2.enabled)))
+            end
+        end
+        local okD, d = pcall(GetAuraDataForSpell, "player", sid, n)
+        P(string.format("  lecture : ok=%s  aura=%s", tostring(okD), tostring(okD and d and d.name)))
+        local okE, e = pcall(MakeEntry, "player", sid, n)
+        P(string.format("  MakeEntry : %s", (okE and e) and "entree" or ("nil " .. tostring(not okE and e or ""))))
+        local okNB, errNB = pcall(function()
+            if ns.DebugNativeButtonsFor then
+                local nb, shown, forb = ns.DebugNativeButtonsFor(sid)
+                P(string.format("  boutons natifs : %d crees, %d illisibles  (filtre=%s)", nb, forb,
+                    tostring(ns.PlayerAuraFilter and ns.PlayerAuraFilter(sid))))
+            else
+                P("  boutons natifs : fonction absente")
+            end
+            for _, dest in ipairs({ "icons", "iconlist", "freebars", "circlebars" }) do
+                local o = ns.slotOrderByDest and ns.slotOrderByDest[dest]
+                local inOrder = false
+                for _, id in ipairs(type(o) == "table" and o or EMPTY) do if id == sid then inOrder = true; break end end
+                P(string.format("  ordre %s : %s", dest, tostring(inOrder)))
+            end
+        end)
+        if not okNB then P("  |cffff4444erreur diagnostic : " .. tostring(errNB) .. "|r") end
+        if ns.SelfDebuffDebug then
+            local okSD, errSD = pcall(ns.SelfDebuffDebug, P)
+            if not okSD then P("  |cffff4444erreur SelfDebuffs : " .. tostring(errSD) .. "|r") end
+        end
+    end
     local cdmU = ns.cdmData and ns.cdmData.player or EMPTY
     P("Sorts suivis :")
     for sid, on in pairs(ns.anyWhitelist or EMPTY) do
@@ -741,6 +790,10 @@ function Scan:Run()
         end
 
         local sA, fA, iA, bA, rA = Scan:FilterAllDests(_allScratch)
+        -- Forever : debuffs sur soi rendus en Lua en tete de la ligne des debuffs (SelfDebuffs.lua)
+        if ns.SelfDebuffUpdate then
+            pcall(ns.SelfDebuffUpdate, { iconlist = sA, circlebars = fA, icons = iA, freebars = bA })
+        end
 
         -- Mode preview (fake bars) : remplace le contenu de la dest active par
         -- des fausses entrees pour visualisation en direct (cf. BuildPreviewEntries).

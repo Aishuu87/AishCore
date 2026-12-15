@@ -546,6 +546,8 @@ local function CreateSpellRow(par,sid,info,y,W,onChg,rebuildFn)
             if info.source == "buff" or info.source == "enhancement" then return "buff" end
             return "debuff"
         end
+        -- Debuff sur soi (ns.SelfDebuffSpells) : categorie imposee (cf. ApplyAdminOverrides), pas de bouton
+        if not (ns.SelfDebuffSpells and ns.SelfDebuffSpells[sid]) then
         local srcBtn = CreateFrame("Button",nil,row,"BackdropTemplate"); srcBtn:SetSize(100,16)
         srcBtn:SetPoint("RIGHT", delBtn, "LEFT", -6, 0)
         srcBtn:SetBackdrop({bgFile="Interface\\Buttons\\WHITE8x8",edgeFile="Interface\\Buttons\\WHITE8x8",edgeSize=1})
@@ -574,6 +576,7 @@ local function CreateSpellRow(par,sid,info,y,W,onChg,rebuildFn)
             GameTooltip:Show()
         end)
         srcBtn:SetScript("OnLeave",function() srcBtn:SetBackdropBorderColor(0.35,0.32,0.20,0.8); GameTooltip:Hide() end)
+        end
     end
 
     -- Hover sur la ligne entière : surlignage + tooltip du sort
@@ -840,9 +843,12 @@ function ns.SettingsPanel.BuildTacticsMenu(p, cw)
                 if info.glow==nil then info.glow=false end
                 if info.desat==nil then info.desat=false end
                 local src=info.source or "debuff"
+                -- Debuff sur soi (ns.SelfDebuffSpells, ex. Ame affaiblie) : source "buff" en interne (lu sur le
+                -- joueur), mais range avec les debuffs
+                local selfDeb = ns.SelfDebuffSpells and ns.SelfDebuffSpells[sid]
                 if src=="totem" then
                     tot[#tot+1]={id=sid,info=info}
-                elseif src=="buff" or src=="enhancement" then
+                elseif (src=="buff" or src=="enhancement") and not selfDeb then
                     buf[#buf+1]={id=sid,info=info}
                 else
                     deb[#deb+1]={id=sid,info=info}

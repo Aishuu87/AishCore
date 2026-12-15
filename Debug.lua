@@ -599,6 +599,11 @@ SlashCmdList["AISHDEBUG"] = function(msg)
             auras.DebugTestPerSpellGroup(spellIDs)
         end
 
+    elseif msg:match("^testfilter%s+%d+") then
+        local auras = ns.Auras
+        if auras and auras.DebugTestFilters then auras.DebugTestFilters(tonumber(msg:match("^testfilter%s+(%d+)")))
+        else print("|cff00ccffAishCore Debug|r |cffff4444DebugTestFilters introuvable.|r") end
+
     else
         print("|cff00ccffAishCore Debug|r commandes :")
         print("  /aishdebug |cff00ff00on|r      — démarre le profiling (rapport auto /5s)")

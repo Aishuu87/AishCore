@@ -1,5 +1,21 @@
 # AishCore
 
+## [v4.9.1](https://github.com/Aishuu87/AishCore/tree/v4.9.1) (2026-12-15)
+
+### Tooltips
+- Some fields didn't follow the client language and now adapt correctly.
+- AishCore tooltips now show correctly for quest rewards (screen handled by DialogueUI).
+- AishCore tooltips also show a 3D model preview of quest rewards.
+- The /att command, which gave quick access to the tooltip edit mode, has been disabled.
+- The "Auction House value (addons)" field now supports the values found by TradeSkillMaster, MakeSpace and Auctioneer.
+- FIX: Profession specialization requirements were not shown (e.g. Elemental Leatherworking, Tribal, etc.).
+
+### Chat
+- FIX?: The chat should no longer visually cut off the last line.
+
+### Aura Tracking
+- ♾️The Weakened Soul debuff is now correctly sorted among debuffs, and its tracking works correctly. It only works for shields applied by the player.
+
 ## [v4.9](https://github.com/Aishuu87/AishCore/tree/v4.9) (2026-12-11)
 
 ### General

@@ -693,6 +693,19 @@ end
 -- vide celle d'une aura sans durée. Boutons enregistres a leur construction, recouverts apres chaque scan.
 local _nativeButtons = setmetatable({}, { __mode = "k" })
 function ns.RegisterNativeAuraButton(btn) _nativeButtons[btn] = true end
+-- /aishdebug aspects : boutons natifs crees pour ce sort (n) et combien sont affiches (lie a une aura)
+function ns.DebugNativeButtonsFor(sid)
+    local n, shown, forbidden = 0, 0, 0
+    for btn in pairs(_nativeButtons) do
+        local okId, id = pcall(function() return btn._aishSpellID end)
+        if not okId then
+            forbidden = forbidden + 1
+        elseif id == sid then
+            n = n + 1   -- visibilite secrete (meme sur Forever) : non lue
+        end
+    end
+    return n, shown, forbidden
+end
 local NATIVE_BAR_FIELDS = { "_aishDurBar", "_aishBar", "_aishBarL", "_aishBarR" }
 function ns.UpdateNoDurationBars()
     local nd = ns._noDurationSpells or {}

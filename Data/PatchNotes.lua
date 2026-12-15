@@ -8,6 +8,22 @@ local addonName, ns = ...
 
 ns.PatchNotes = {
   {
+    version = "4.9.1", date = "2026-12-15",
+    lines = {
+      { k = "h", link = { page = "tooltips" }, t = "Tooltips", fr = "Infobulles" },
+      { k = "li", lvl = 1, link = { page = "tooltips" }, t = "Some fields didn't follow the client language and now adapt correctly.", fr = "Certains champs ne respectaient pas la langue du client, et s’adaptent maintenant correctement." },
+      { k = "li", lvl = 1, link = { page = "tooltips" }, t = "AishCore tooltips now show correctly for quest rewards (screen handled by DialogueUI).", fr = "Les infobulles d’AishCore s’afficheront correctement pour les récompenses de quête (écran géré par DialogueUI)." },
+      { k = "li", lvl = 1, link = { page = "tooltips" }, t = "AishCore tooltips also show a 3D model preview of quest rewards.", fr = "Les infobulles d’AishCore afficheront également un aperçu du model 3D des récompenses de quête." },
+      { k = "li", lvl = 1, link = { page = "tooltips" }, t = "The /att command, which gave quick access to the tooltip edit mode, has been disabled.", fr = "Désactivation de la commande /att qui permettait d’accéder rapidement au mode édition des infobulles." },
+      { k = "li", lvl = 1, link = { page = "tooltips" }, t = "The \"Auction House value (addons)\" field now supports the values found by TradeSkillMaster, MakeSpace and Auctioneer.", fr = "Le champ “Enchères”  supporte maintenant les valeurs trouvées par TradeSkillMaster, MakeSpace et Auctioneer." },
+      { k = "li", lvl = 1, link = { page = "tooltips" }, t = "FIX: Profession specialization requirements were not shown (e.g. Elemental Leatherworking, Tribal, etc.).", fr = "FIX : Les prérequis de spécialisations de Métiers ne s’affichaient pas (ex: Travail du cuir Elémentaire, Tribal, etc.)" },
+      { k = "h", link = { page = "chat" }, t = "Chat", fr = "Tchat" },
+      { k = "li", lvl = 1, link = { page = "chat" }, t = "FIX?: The chat should no longer visually cut off the last line.", fr = "FIX ? : Le tchat ne devrait plus tronquer visuellement la dernière ligne." },
+      { k = "h", link = { page = "aurasTracked" }, t = "Aura Tracking", fr = "Suivis d’auras" },
+      { k = "li", lvl = 1, link = { page = "aurasTracked" }, t = "[Forever] The Weakened Soul debuff is now correctly sorted among debuffs, and its tracking works correctly. It only works for shields applied by the player.", fr = "[Forever] Le debuff d’Ame Affaiblie est maintenant correctement trié dans les debuffs, et son suivi fonctionne correctement. Il ne pourra seulement fonctionner que pour les Boucliers appliqués par le joueur lui-même." },
+    },
+  },
+  {
     version = "4.9", date = "2026-12-11",
     lines = {
       { k = "h", t = "General", fr = "Général" },
@@ -1027,9 +1043,9 @@ ns.PatchNoteLinks = {
 ns.NewByVersion = {
   {
     version = "4.9",
-    categories = { tooltips = true },
-    containers = {},
-    headers = { "SETTINGS_CAT_TOOLTIPS" },
+    categories = { tooltips = true, chat = true },
+    containers = { actionBars = true },
+    headers = { "SETTINGS_CAT_TOOLTIPS", "SETTINGS_CAT_CHAT", "CHAT_SEC_EDITBOX", "CHAT_SEC_HISTORY", "ACTIONBARS_SEC_PAGING" },
   },
   {
     version = "4.8",

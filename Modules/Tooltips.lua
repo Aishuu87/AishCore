@@ -1098,6 +1098,9 @@ local function OnDefaultAnchor(tt, parent)
   if c.anchor == "cursor" then
     if not parent or Forbidden(parent) then return end
     pcall(tt.SetOwner, tt, parent, c.cursorSide or "ANCHOR_CURSOR_RIGHT", c.cursorX or 0, c.cursorY or 0)
+    -- panneau replace dans la meme image (SetOwner ne passe pas par le hook de SetPoint)
+    local P = Panel()
+    if P and P.Replace then pcall(P.Replace, tt) end
   elseif c.anchor == "fixed" then
     local p = c.fixedPoint or "BOTTOMRIGHT"
     tt:ClearAllPoints()
@@ -1605,6 +1608,27 @@ end
 -------------------------------------------------------------------------------------------------------------------
 -- Evenements
 -------------------------------------------------------------------------------------------------------------------
+-- DialogueUI : ses recompenses de quete passent par sa propre infobulle, hors de nos panneaux. Son reglage
+-- "Use Blizzard Tooltip" (lu a son chargement) les rend a GameTooltip, que nos panneaux redessinent. Force tant que le
+-- module est actif, valeur du joueur rendue a la deconnexion (ses reglages ne sont jamais modifies durablement).
+do
+  local saved
+  local dui = CreateFrame("Frame")
+  dui:RegisterEvent("ADDON_LOADED")
+  dui:RegisterEvent("PLAYER_LOGOUT")
+  dui:SetScript("OnEvent", function(_, event, name)
+    local db = _G.DialogueUI_DB
+    if event == "ADDON_LOADED" then
+      if name ~= "DialogueUI" then return end
+      if type(db) ~= "table" or not On() then return end
+      if saved == nil then saved = db.UseBlizzardTooltip == true end
+      db.UseBlizzardTooltip = true
+    elseif saved ~= nil and type(db) == "table" then
+      db.UseBlizzardTooltip = saved
+    end
+  end)
+end
+
 local initEv = CreateFrame("Frame")
 initEv:RegisterEvent("PLAYER_LOGIN")
 initEv:SetScript("OnEvent", function(self)

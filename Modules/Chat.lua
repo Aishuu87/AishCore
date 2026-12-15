@@ -1253,6 +1253,8 @@ function Anim.StartPush(cf, st, h, dur)
   if push and lines and lines[1] == push.line then
     h = h + push.h * (1 - OutCubic(push.t / push.dur))   -- poussee en cours : son reste s'ajoute
   else
+    -- poussee d'une autre ligne : ses ancres d'origine reposees avant la relecture (sinon relues decalees)
+    if push then push.cur = 0; Anim.Apply(st); st.push = nil end
     local pts = PushPoints(cf)
     if not pts then st.push = nil; return end
     push = { pts = pts, line = lines[1] }
@@ -1297,14 +1299,19 @@ function Anim.Step(cf, st, elapsed)
   -- (ancres reprises par Blizzard laissees telles quelles, cf. Anim.Ours)
   if (push and l1 ~= push.line) or (slide and l1 ~= slide.line) then Anim.Drop(st); return end
   if not (push or slide) then return end
-  for _, a in ipairs({ push, slide }) do
+  -- pas d'ipairs({ push, slide }) : il s'arrete au premier nil, et sans poussee (option coupee, ancres secretes
+  -- en instance) le glissement n'avancait jamais -> ligne du bas figee a -animOffset, coupee a gauche
+  local function Adv(a, amp)
+    if not a then return end
     a.t = a.t + elapsed
     if a.t >= a.dur then
       a.cur, a.done = 0, true
     else
-      a.cur = (a == push and a.h or a.off) * (1 - OutCubic(a.t / a.dur))
+      a.cur = amp * (1 - OutCubic(a.t / a.dur))
     end
   end
+  Adv(push, push and push.h)
+  Adv(slide, slide and slide.off)
   Anim.Apply(st)
   if st.push and push and push.done then st.push = nil end
   if st.slide and slide and slide.done then st.slide = nil end

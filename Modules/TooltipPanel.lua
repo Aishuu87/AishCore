@@ -561,6 +561,82 @@ local REQ_TYPES = { "RestrictedRaceClass", "RestrictedFaction", "RestrictedSkill
   "UsageRequirement" }
 
 local function Strip(x) return (x:gsub("^%s+", ""):gsub("%s+$", "")) end
+
+-- Textes libres du gabarit (libelles, intitules des separateurs, cellules) : un mot connu, ecrit dans n'importe
+-- quelle langue ("Encheres", "Value", "Comparatif"), est affiche dans la langue du client (L["TTD_W_*"]). Seul le
+-- texte hors codes (%v, %l, %1...) est compare, en entier, sans casse ni accents ; le reste n'est jamais touche.
+do
+  local GLOSSARY = {
+    COMPARE   = { "comparatif", "comparaison", "comparison", "compare" },
+    AUCTION   = { "encheres", "enchere", "auction", "auctions", "hotel des ventes", "auction house" },
+    VENDOR    = { "vendeur", "marchand", "vendor", "merchant" },
+    VALUE     = { "valeur", "value" },
+    SELLPRICE = { "prix de vente", "sell price", "prix", "price" },
+    CREATES   = { "cree", "creates", "created", "fabrique", "crafts" },
+    REQUIRES  = { "necessite", "requiert", "requires", "required", "prerequis", "requirements" },
+    COOLDOWN  = { "recharge", "temps de recharge", "cooldown" },
+    REAGENTS  = { "composants", "reactifs", "reagents", "materials", "materiaux" },
+    STATS     = { "caracteristiques", "statistiques", "stats", "attributes" },
+    SET       = { "ensemble", "set", "item set" },
+    EFFECTS   = { "effets", "effet", "effects", "effect" },
+    USE       = { "utilisation", "use", "usage" },
+    LEVEL     = { "niveau", "level" },
+    DURABILITY = { "durabilite", "durability" },
+    TARGET    = { "cible", "target" },
+    DAMAGE    = { "degats", "damage" },
+    GAINS     = { "gains", "gain" },
+    LOSSES    = { "pertes", "perte", "losses", "loss" },
+    CRAFTED   = { "fabrique par", "crafted by", "cree par", "created by" },
+    SOURCE    = { "source", "origine", "origin" },
+  }
+  local BASE = { ["\160"] = "a", ["\161"] = "a", ["\162"] = "a", ["\164"] = "a", ["\167"] = "c", ["\168"] = "e",
+    ["\169"] = "e", ["\170"] = "e", ["\171"] = "e", ["\174"] = "i", ["\175"] = "i", ["\180"] = "o", ["\182"] = "o",
+    ["\185"] = "u", ["\187"] = "u", ["\188"] = "u" }
+  local function Fold(s)
+    -- pas de lower() : selon la locale, il touche aussi les octets UTF-8 (\195 -> \227)
+    s = s:gsub("[A-Z]", function(c) return string.char(c:byte() + 32) end):gsub("\195([\128-\158])", function(c) return "\195" .. string.char(c:byte() + 32) end)
+    s = s:gsub("\195([\160-\191])", function(c) return BASE[c] or ("\195" .. c) end)
+    return (s:gsub("[\226][\128][\153]", "'"):gsub("%s+", " "))
+  end
+  local index, cache = nil, {}
+  local function Word(core)
+    if not index then
+      index = {}
+      for k, list in pairs(GLOSSARY) do for _, w in ipairs(list) do index[w] = k end end
+    end
+    local k = index[Fold(core)]
+    local s = k and L["TTD_W_" .. k]
+    if type(s) ~= "string" or s == "TTD_W_" .. k then return nil end
+    -- tout en majuscules a l'origine : garde
+    if not core:find("[a-z]") and not core:find("\195[\160-\191]") and #core > 1 then s = Caps(s) end
+    return s
+  end
+  -- Morceau de texte (entre deux codes) : coeur = du 1er au dernier caractere de lettre, ponctuation autour gardee
+  local function Chunk(t)
+    local a = t:find("[%a\128-\255]")
+    if not a then return t end
+    local b = #t
+    while b > a and not t:sub(b, b):find("[%a\128-\255]") do b = b - 1 end
+    local w = Word(t:sub(a, b))
+    return w and (t:sub(1, a - 1) .. w .. t:sub(b + 1)) or t
+  end
+  function TP.LocText(s)
+    if type(s) ~= "string" or s == "" or Sec(s) then return s end
+    local c = cache[s]
+    if c then return c end
+    local out, pos = {}, 1
+    for a, code, b in s:gmatch("()(%%[%a%d])()") do
+      out[#out + 1] = Chunk(s:sub(pos, a - 1))
+      out[#out + 1] = code
+      pos = b
+    end
+    out[#out + 1] = Chunk(s:sub(pos))
+    c = table.concat(out)
+    cache[s] = c
+    return c
+  end
+end
+
 local ClassifyItem0
 local function Near(c, r, g, b)
   return c and math.abs((c[1] or 0) - r) < 0.03 and math.abs((c[2] or 0) - g) < 0.03 and math.abs((c[3] or 0) - b) < 0.03
@@ -651,7 +727,25 @@ function TP.ParseMoney(r)
     local n = tonumber((num:gsub("%D", "")))
     if n and mult[kind] then total, found = total + n * mult[kind], true end
   end
-  return found and total or nil
+  if found then return total end
+  -- Format texte (TSM, Auctioneer... : "12g 34s 56c", symboles du client "po / pa / pc") : la somme seule, rien
+  -- d'autre dans le texte (sinon "Recharge 5s" serait pris pour une somme)
+  local sym = {}
+  for _, e in ipairs({ { "g", "GOLD_AMOUNT_SYMBOL", 10000 }, { "s", "SILVER_AMOUNT_SYMBOL", 100 }, { "c", "COPPER_AMOUNT_SYMBOL", 1 } }) do
+    sym[e[1]] = e[3]
+    local g = rawget(_G, e[2])
+    if type(g) == "string" and g ~= "" and not Sec(g) then sym[g:lower()] = e[3] end
+  end
+  t = t:gsub("|T.-|t", ""):gsub("\194\160", " "):lower()
+  local rest = t
+  for num, s in t:gmatch("(%d[%d%.,]*)%s*([%a\128-\255]+)") do
+    local n = tonumber((num:gsub("%D", "")))
+    if not (n and sym[s]) then return nil end
+    total, found = total + n * sym[s], true
+  end
+  if not found then return nil end
+  rest = rest:gsub("%d[%d%.,]*%s*[%a\128-\255]+", ""):gsub("[%s,]", "")
+  return rest == "" and total or nil
 end
 
 function TP.AuctionPrice(tt, id)
@@ -671,8 +765,30 @@ function TP.AuctionPrice(tt, id)
   if T and T.GetCustomPriceValue and T.ToItemString and (link or id) then
     local okS, is = pcall(T.ToItemString, link or ("item:" .. id))
     if okS and type(is) == "string" then
-      local okV, v = pcall(T.GetCustomPriceValue, "DBMarket", is)
-      if okV and type(v) == "number" and v > 0 then return v end
+      -- valeur du marche, sinon achat immediat min., sinon prix recent (sources absentes selon le client)
+      for _, src in ipairs({ "DBMarket", "DBMinBuyout", "DBRecent" }) do
+        local okV, v = pcall(T.GetCustomPriceValue, src, is)
+        if okV and type(v) == "number" and v > 0 then return v end
+      end
+    end
+  end
+  -- Auctioneer (Forever, Classic)
+  local AA = rawget(_G, "AucAdvanced")
+  local aapi = type(AA) == "table" and AA.API
+  if type(aapi) == "table" and aapi.GetMarketValue and link then
+    local okM, v = pcall(aapi.GetMarketValue, link)
+    if okM and type(v) == "number" and v > 0 then return math.floor(v + 0.5) end
+  end
+  -- MakeSpace : prix le plus bas de son propre scan (ses prix "live" viennent d'Auctionator / TSM, deja lus).
+  -- Pas son "over 5g" (AuctionAboveCap : aucun chiffre), ni les objets a versions (prix par suffixe), ni une
+  -- annonce sous la moitie du prix marchand (appat, ecarte par MakeSpace aussi).
+  local MS = rawget(_G, "MakeSpace")
+  local md = type(MS) == "table" and type(MS.Data) == "table" and MS.Data
+  if md and id and not (md.AuctionVariantCeiling and md.AuctionVariantCeiling[id]) then
+    local v = (md.AuctionPriceCeiling and md.AuctionPriceCeiling[id]) or (md.AuctionLone and md.AuctionLone[id])
+    if type(v) == "number" and v > 0 then
+      local okI, _, _, _, _, _, _, _, _, _, _, sell = pcall(GetItemInfo, id)
+      if not (okI and type(sell) == "number" and sell > 0 and v < sell * 0.5) then return v end
     end
   end
 end
@@ -2201,7 +2317,18 @@ local function Compose(model, tpl, withBadge)
               end
               list = copy
             else
-              list = nil
+              -- seule la 1re ligne part dans l'encart : les suivantes restent (patron : "Travail du cuir (245)"
+              -- dans l'encart, "Requiert Travail du cuir elementaire" disparaissait avec)
+              -- (sans le double de l'encart : ligne "Requires Leatherworking 245" du module Recettes, Forever)
+              local rest = {}
+              local first = type(list[1].l) == "string" and not Sec(list[1].l) and Plain(list[1].l) or ""
+              local num = first:match("%d+")
+              for i = 2, #list do
+                local t = type(list[i].l) == "string" and not Sec(list[i].l) and Plain(list[i].l) or ""
+                local dup = TP.Loose(t) == TP.Loose(first) or (num and t:find("%f[%d]" .. num .. "%f[%D]"))
+                if not dup then rest[#rest + 1] = list[i] end
+              end
+              list = rest[1] and rest or nil
             end
           end
           if list then list = MergeLines(b, list) end
@@ -2502,7 +2629,7 @@ local function NoColor(t)
 end
 MergeLines = function(b, list)
   if not list[1] or list[1].bar then return list end
-  local lab = type(b.label) == "string" and b.label or ""
+  local lab = type(b.label) == "string" and TP.LocText(b.label) or ""
   local refs = lab:find("%%[1-9]")
   -- Ligne visee absente (libelle "%2" sur "Vous n'avez pas recupere cette apparence", ligne seule) : texte du jeu
   if refs then
@@ -2570,26 +2697,27 @@ end
 local function Texts(b, ln, q)
   local lt, rt = ln.l or "", ln.r
   if b.el == "mount" and rt then rt = TP.MountText(b, ln, rt) end
-  local label0 = b.label
+  local blabel = TP.LocText(b.label)
+  local label0 = blabel
   if type(label0) == "string" and label0:find("%%[1-9]") and not ln.fixed then
     -- Codes %1, %2... sur une ligne seule (objet cree d'une recette...) : %1 = cette ligne, les autres vides
     local r = Strip((label0:gsub("%%([1-9])", function(d) return d == "1" and NoColor(lt) or "" end)))
     if r:find("%S") and label0:find("%%1") then lt = r end   -- ligne visee absente : texte du jeu
-  elseif type(b.label) == "string" and b.label ~= "" and not ln.fixed then
-    local formula = b.label:find("%v", 1, true) or b.label:find("%l", 1, true)
+  elseif type(blabel) == "string" and blabel ~= "" and not ln.fixed then
+    local formula = blabel:find("%v", 1, true) or blabel:find("%l", 1, true)
     -- Paire libelle / valeur (lignes ajoutees : "Cible", "ID du PNJ"...) : le texte de gauche est le libelle
     -- Paire libelle / valeur sans nombre a gauche (objet d'origine, ID, prix...) : %v = texte de droite (dans sa
     -- couleur), %l = libelle de gauche ; la valeur passe dans le libelle
-    if formula and rt and rt ~= "" and not Plain(lt):find("%d") and b.label:find("%v", 1, true) then
+    if formula and rt and rt ~= "" and not Plain(lt):find("%d") and blabel:find("%v", 1, true) then
       local rc0 = LineColor(b.rightColor or b.color, ln.rc or ln.lc, b.keepRed, q)
       local val = Hex(rc0) .. rt .. "|r"
       local lab = Plain(lt):gsub("%s*:%s*$", "")
       local lc0 = Hex(LineColor(b.color, ln.lc, b.keepRed, q))
-      lt = lc0 .. b.label:gsub("%%([vl])", function(k) return k == "v" and (val .. lc0) or lab end) .. "|r"
+      lt = lc0 .. blabel:gsub("%%([vl])", function(k) return k == "v" and (val .. lc0) or lab end) .. "|r"
       rt = nil
-    elseif formula then lt = ApplyFormula(lt, b.label)
-    elseif rt and rt ~= "" and not lt:find("%d") then lt = b.label
-    else lt = Relabel(lt, b.label) end
+    elseif formula then lt = ApplyFormula(lt, blabel)
+    elseif rt and rt ~= "" and not lt:find("%d") then lt = blabel
+    else lt = Relabel(lt, blabel) end
   end
   if b.bullet == "plus" and SignOf(lt) then lt = StripSign(lt) end
   -- Objectif de quete : tiret du jeu remplace par la puce choisie (codes de couleur en tete gardes)
@@ -2996,7 +3124,7 @@ local function Divider(p, d, x0, avail, y, q)
   -- Centre du trait : texte ("CREATES") et / ou puce (losange...), le trait s'interrompt autour
   local cfs, cw, ch, iw, ib = nil, 0, 0, 0, nil
   if drawn then
-    local txt = type(d.divText) == "string" and d.divText ~= "" and d.divText or nil
+    local txt = type(d.divText) == "string" and d.divText ~= "" and TP.LocText(d.divText) or nil
     if txt then
       if d.divCaps ~= false then txt = Caps(txt) end
       local st = { size = d.divTextSize or 10, font = d.font, outline = d.outline }
@@ -3480,6 +3608,8 @@ end
 local function NewPanel(parent, strata)
   local p = CreateFrame("Frame", nil, parent or UIParent)
   p:SetFrameStrata(strata or "TOOLTIP")   -- strate fixee a la creation (cf. concepteur : jamais changee ensuite)
+  p._strata = strata or "TOOLTIP"
+  p._par = parent or UIParent
   p:SetClampedToScreen(true)
   p:EnableMouse(false)
   p:Hide()
@@ -3567,7 +3697,7 @@ local function ColTexts(b, ln, q)
   -- Ligne avec son texte de cellule (forces / faiblesses des capacites de mascotte : icones gardees) ; 2e ligne
   -- seulement si l'utilisateur l'a demandee
   if type(ln.colL) == "string" then
-    local t2 = b.cl2 and Strip((b.cl2:gsub("%%[vl]", function(k) return k == "%v" and "" or TP.ElementLabel(b.el) end)
+    local t2 = b.cl2 and Strip((TP.LocText(b.cl2):gsub("%%[vl]", function(k) return k == "%v" and "" or TP.ElementLabel(b.el) end)
       :gsub("\\n", "\n"))) or ""
     if b.capCaps ~= false then t2 = Caps(t2) end
     return ln.colL, LineColor(b.color, ln.lc, b.keepRed, q), t2, LineColor(b.capColor, { 0.62, 0.62, 0.62 }, false, q)
@@ -3597,8 +3727,8 @@ local function ColTexts(b, ln, q)
     f = f:gsub("%%([vl])", function(k) return k == "v" and val or cap end):gsub("\\n", "\n")
     return Strip(f)
   end
-  local t1 = Fmt(b.cl1 or "%v")
-  local t2 = Fmt(b.cl2 or "%l")
+  local t1 = Fmt(TP.LocText(b.cl1 or "%v"))
+  local t2 = Fmt(TP.LocText(b.cl2 or "%l"))
   if b.caps then t1 = Caps(t1) end
   if b.capCaps ~= false then t2 = Caps(t2) end
   local c1 = LineColor(b.color, ln.lc, b.keepRed, q)
@@ -3713,6 +3843,181 @@ local function PlaceCols(p, row, x0, avail, y, gap, q)
     x = x + cw
   end
   return y + rowH + 2 * pad + (d.spaceAfter or 6) + gap
+end
+
+-- Model 3D de l'objet a la place de l'icone, seulement pendant un dialogue DialogueUI (meme rendu que son
+-- infobulle : camera d'apparence de la piece -> jambes = bas du personnage, arme seule, monture / mascotte en
+-- rotation). Infobulle independante de taille fixe a droite de celle survolee (comptee dans la zone tenue a
+-- l'ecran : tout le groupe se decale a gauche au bord ; comparaisons a droite : rangees apres elle), meme habillage que les infobulles ; pas de zoom de camera (il la sortait du cadrage), piece
+-- tournee de M3D_YAW, bords du model fondus dans la couleur du fond.
+TP.M3D_W, TP.M3D_H, TP.M3D_YAW, TP.M3D_FADE = 165, 220, math.rad(-20), 18   -- yaw < 0 : tourne vers la gauche
+function TP.DUIActive()
+  local f = _G.DUIQuestFrame
+  if not f then return false end
+  local ok, v = pcall(f.IsVisible, f)
+  return ok and v == true
+end
+do
+  local PI2 = math.floor(1000 * math.pi * 2) / 1000
+  local HOLD = { INVTYPE_WEAPON = true, INVTYPE_2HWEAPON = true, INVTYPE_SHIELD = true, INVTYPE_HOLDABLE = true,
+    INVTYPE_RANGED = true, INVTYPE_RANGEDRIGHT = true, INVTYPE_WEAPONMAINHAND = true, INVTYPE_WEAPONOFFHAND = true }
+  local NOSKIN = { INVTYPE_HEAD = true, INVTYPE_HAND = true }
+  local SETUP = { INVTYPE_HEAD = { 78420 }, INVTYPE_HAND = { 78420, 78425 } }
+  -- Camera de l'apparence, puis piece tournee de yawOff (pas en rotation continue)
+  local function ApplyCam(m)
+    if m.cameraID and Model_ApplyUICamera then pcall(Model_ApplyUICamera, m, m.cameraID) end
+    if m.yawOff then
+      local ok, f = pcall(m.GetFacing, m)
+      if ok and type(f) == "number" then pcall(m.SetFacing, m, f + m.yawOff) end
+    end
+  end
+  TP.M3DCam = ApplyCam
+  local function OnLoaded(m)
+    ApplyCam(m)
+    if m.animID then pcall(m.SetAnimation, m, m.animID, 0) end
+  end
+  local function Turn(m, el)
+    m.yaw = (m.yaw or 0) + el * PI2 * 0.1
+    if m.yaw > PI2 then m.yaw = m.yaw - PI2 end
+    m:SetFacing(m.yaw)
+  end
+  local function SetUnit(m)
+    local _, race = UnitRace("player")
+    if (race == "Dracthyr" or race == "Worgen") and C_UnitAuras and C_UnitAuras.WantsAlteredForm then
+      m:SetUnit("player", false, C_UnitAuras.WantsAlteredForm("player"))
+    else
+      m:SetUnit("player", false)
+    end
+  end
+  local function Get(p)
+    local m = p.m3d
+    if m then return m end
+    local box = CreateFrame("Frame", nil, p)
+    box:EnableMouse(false)
+    box:Hide()
+    p.m3box = box
+    m = CreateFrame("DressUpModel", nil, box)
+    p.m3d = m
+    m:SetPoint("TOPLEFT", 3, -3)
+    m:SetPoint("BOTTOMRIGHT", -3, 3)
+    if m.SetLight and CreateVector3D and CreateColor then
+      pcall(m.SetLight, m, true, { omnidirectional = false, point = CreateVector3D(-1, 1, -1),
+        ambientIntensity = 0.8, ambientColor = CreateColor(1, 1, 1),
+        diffuseIntensity = 0.5, diffuseColor = CreateColor(1, 1, 1) })
+    end
+    m:SetKeepModelOnHide(true)
+    pcall(m.SetModelDrawLayer, m, "ARTWORK")
+    pcall(m.SetAutoDress, m, false)
+    pcall(m.SetDoBlend, m, false)
+    m:SetScript("OnModelLoaded", OnLoaded)
+    local f = CreateFrame("Frame", nil, box)
+    f:SetAllPoints(m)
+    f.e = {}
+    for k = 1, 4 do f.e[k] = f:CreateTexture(nil, "ARTWORK"); f.e[k]:SetTexture(WHITE) end
+    p.m3fade = f
+    return m
+  end
+  -- Prepare le model de l'objet id ; renvoie true s'il a un rendu 3D (sinon l'icone normale reste).
+  local function Fill(m, id)
+    local turn
+    m.cameraID, m.animID = nil, nil
+    if C_Item and C_Item.IsDressableItemByID and C_Item.IsDressableItemByID(id) then
+      local loc = select(4, C_Item.GetItemInfoInstant(id))
+      local app, src
+      if C_TransmogCollection and C_TransmogCollection.GetItemInfo then
+        app, src = C_TransmogCollection.GetItemInfo(id)
+      end
+      if app then
+        m.cameraID = C_TransmogCollection.GetAppearanceCameraIDBySource(src)
+        if HOLD[loc] then
+          m:SetItem(id, src)
+        else
+          pcall(m.SetUseTransmogChoices, m, not NOSKIN[loc])
+          pcall(m.SetUseTransmogSkin, m, not NOSKIN[loc])
+          SetUnit(m)
+          m:FreezeAnimation(0, 0, 0)
+          m:TryOn(src)
+          for _, v in ipairs(SETUP[loc] or {}) do m:TryOn(v) end
+        end
+      else
+        turn = true
+        if C_TransmogSets and C_TransmogSets.GetCameraIDs then
+          m.cameraID = select(2, C_TransmogSets.GetCameraIDs())
+        end
+        SetUnit(m)
+        m:FreezeAnimation(0, 0, 0)
+        m:TryOn("item:" .. id)
+      end
+      return true, turn
+    end
+    local disp
+    local mount = C_MountJournal and C_MountJournal.GetMountFromItem and C_MountJournal.GetMountFromItem(id)
+    if mount then
+      local d, _, _, isSelf = C_MountJournal.GetMountInfoExtraByID(mount)
+      disp, m.animID = d, isSelf and 618 or 0
+    elseif C_PetJournal and C_PetJournal.GetPetInfoByItemID then
+      disp = select(12, C_PetJournal.GetPetInfoByItemID(id))
+      m.animID = 0
+    end
+    if not disp then return false end
+    m:ClearModel()
+    pcall(m.UseModelCenterToTransform, m, false)
+    m:SetPosition(0, 0, 0)
+    m:SetPitch(0)
+    m:SetRoll(0)
+    m:SetDisplayInfo(disp)
+    return true, true
+  end
+  function TP.M3DHide(p)
+    if p.m3box then p.m3box:Hide() end
+  end
+  -- Infobulle du model (id) a droite du panneau ; q = couleur de qualite (bordure). true si rendu 3D
+  function TP.Model3D(p, id, q)
+    if not (id and TP.DUIActive()) then TP.M3DHide(p); return false end
+    local m = Get(p)
+    local ok, has, turn = pcall(Fill, m, id)
+    if not (ok and has) then TP.M3DHide(p); return false end
+    if turn then
+      m.yaw = -0.78
+      m:SetScript("OnUpdate", Turn)
+    else
+      m.yaw = 0
+      m:SetScript("OnUpdate", nil)
+    end
+    m.yawOff = (not turn) and TP.M3D_YAW or nil
+    local box = p.m3box
+    box:SetSize(TP.M3D_W, TP.M3D_H)
+    box:ClearAllPoints()
+    box:SetPoint("TOPLEFT", p, "TOPRIGHT", 4, 0)
+    local L = p:GetFrameLevel()
+    box:SetFrameLevel(L)
+    m:SetFrameLevel(L + 1)
+    p.m3fade:SetFrameLevel(L + 2)
+    -- Fond et bordure : l'habillage des infobulles (bordure a la couleur du contenu, comme le panneau)
+    local c = Cfg()
+    local bc = c.bgColor or { 0, 0, 0, 0.9 }
+    local T = TTm()
+    if T and T.SetContentColor then
+      if q then T.SetContentColor(box, q[1], q[2], q[3]) else T.SetContentColor(box, nil) end
+    end
+    if T and T.Skin then T.Skin(box) end
+    -- Fondu des 4 bords du model dans la couleur du fond
+    local r, g, b, a = bc[1] or 0, bc[2] or 0, bc[3] or 0, bc[4] or 0.9
+    local F, E = TP.M3D_FADE, p.m3fade.e
+    local full, none = CreateColor(r, g, b, a), CreateColor(r, g, b, 0)
+    for k = 1, 4 do E[k]:ClearAllPoints() end
+    E[1]:SetPoint("TOPLEFT"); E[1]:SetPoint("BOTTOMLEFT"); E[1]:SetWidth(F)
+    E[2]:SetPoint("TOPRIGHT"); E[2]:SetPoint("BOTTOMRIGHT"); E[2]:SetWidth(F)
+    E[3]:SetPoint("TOPLEFT"); E[3]:SetPoint("TOPRIGHT"); E[3]:SetHeight(F)
+    E[4]:SetPoint("BOTTOMLEFT"); E[4]:SetPoint("BOTTOMRIGHT"); E[4]:SetHeight(F)
+    E[1]:SetGradient("HORIZONTAL", full, none)
+    E[2]:SetGradient("HORIZONTAL", none, full)
+    E[3]:SetGradient("VERTICAL", none, full)
+    E[4]:SetGradient("VERTICAL", full, none)
+    box:Show()
+    ApplyCam(m)
+    return true
+  end
 end
 
 function TP.Render(p, model, tpl)
@@ -3973,8 +4278,12 @@ function TP.Render(p, model, tpl)
   -- Etiquette au-dessus du cadre : panneau tenu a 50 px du haut de l'ecran au moins (sinon coupee)
   local room = 0
   if outTag and p.cmpTag then room = math.max(50, math.ceil((p.cmpTag:GetHeight() or 0) + (outTag.b.cmpY or 0) + 2)) end
+  -- Model 3D (dialogue DialogueUI) : infobulle a droite de celle survolee seulement
+  if not (model.kind == "item" and p._m3main and TP.Model3D(p, model.id, q)) then TP.M3DHide(p) end
+  p._m3r = (p.m3box and p.m3box:IsShown()) and (TP.M3D_W + 4) or 0   -- tenue a l'ecran avec le panneau
   p.topRoom = room
-  p:SetClampRectInsets(0, 0, room, 0)
+  p._room = nil
+  p:SetClampRectInsets(0, p._m3r, room, 0)
 
   for i = p.nfs + 1, #p.fs do p.fs[i]:Hide() end
   for i = p.ntx + 1, #p.tx do p.tx[i]:Hide() end
@@ -4176,7 +4485,7 @@ function TP.MainRoom()
     local sp = s and owned[s] and panels[s]
     if sp and (sp.topRoom or 0) > room then room = sp.topRoom end
   end
-  if main._room ~= room then main._room = room; main:SetClampRectInsets(0, 0, room, 0) end
+  if main._room ~= room then main._room = room; main:SetClampRectInsets(0, main._m3r or 0, room, 0) end
 end
 
 -- Animations d'apparition / disparition des panneaux (nos cadres seulement : aucune valeur du jeu lue, rien de
@@ -4271,8 +4580,32 @@ function TP.HidePanel(p)
 end
 end
 
+-- Infobulle sortie de UIParent (DialogueUI la place dans un cadre a lui pendant ses dialogues, UIParent etant alors
+-- transparent) : le panneau la suit, sinon il disparait avec UIParent. Rendu a UIParent ensuite.
+function TP.FollowParent(p, tt)
+  local okP, par = pcall(tt.GetParent, tt)
+  if not okP or Sec(par) then return end
+  local want = UIParent
+  if par and par ~= UIParent then
+    local f, under = par, false
+    for _ = 1, 12 do
+      if not f then break end
+      if f == UIParent then under = true; break end
+      local okF, nxt = pcall(f.GetParent, f)
+      f = okF and not Sec(nxt) and nxt or nil
+    end
+    if not under then want = par end
+  end
+  if p._par ~= want then
+    p._par = want
+    p:SetParent(want)
+    p:SetFrameStrata(p._strata or "TOOLTIP")
+  end
+end
+
 local Place
 function Place(p, tt)
+  pcall(TP.FollowParent, p, tt)
   p.follow = nil
   p:ClearAllPoints()
   p._adx, p._ady = 0, 0
@@ -4308,7 +4641,8 @@ function Place(p, tt)
       if mst.cmpInner and TP.Dbg then TP.Dbg(mst.cmpInner, "comparaison contre la principale") end
     end
     local prev = main
-    if mst.cmpInner == other and owned[other] and panels[other] then prev = panels[other] end
+    if mst.cmpInner == other and owned[other] and panels[other] then prev = panels[other]
+    elseif not mst.cmpLeft and main.m3box and main.m3box:IsShown() then prev = main.m3box end   -- apres le model 3D
     if mst.cmpLeft then p:SetPoint("TOPRIGHT", prev, "TOPLEFT", -4, 0) else p:SetPoint("TOPLEFT", prev, "TOPRIGHT", 4, 0) end
     TP.MainRoom()
     -- L'autre comparaison suit (accrochee a celle-ci, ou ordre connu seulement maintenant)
@@ -4344,6 +4678,13 @@ function Place(p, tt)
     p.follow = "BOTTOMLEFT"
     FollowCursor(p)
   end
+end
+
+-- Infobulle replacee sans SetPoint (SetOwner au curseur apres l'ancrage par defaut, Modules/Tooltips.lua) : le
+-- hook de SetPoint ne le voit pas, le panneau restait une image a la place de Blizzard (bas droite, clignotement)
+function TP.Replace(tt)
+  local p = panels[tt]
+  if owned[tt] and p then Place(p, tt) end
 end
 
 
@@ -4543,6 +4884,7 @@ function TP.Handle(tt, data, force)
   if TP.dumpOn then pcall(DumpTip, kind, tt, data, model) end
   local p = panels[tt]
   if not p then p = NewPanel(); panels[tt] = p; TP.SetupAnim(p) end
+  p._m3main = tt == GameTooltip
   local prev = owned[tt]
   local sig = Signature(model, kind)
   if not force and prev and prev.sig == sig and prev.kind == kind then
@@ -4717,11 +5059,19 @@ function MainFirst(t)
   return out
 end
 
+-- Copie des cles : Release / Handle peuvent ajouter des entrees (OnHide -> TP.Reset) pendant le parcours,
+-- un pairs() direct leverait "invalid key to 'next'"
+function TP.Keys(t)
+  local out = {}
+  for k in pairs(t) do out[#out + 1] = k end
+  return out
+end
+
 driver:SetScript("OnUpdate", function(self, elapsed)
   local now = GetTime()
   local doHp = now >= hpNext
   if doHp then hpNext = now + 0.1 end
-  for tt in pairs(resetting) do Release(tt) end
+  for _, tt in ipairs(TP.Keys(resetting)) do if resetting[tt] then Release(tt) end end
   -- Infobulle principale d'abord : une comparaison dessinee avant elle etait rendue a Blizzard (principale pas
   -- encore prise en charge) -> clignotement en mode Blizzard pendant la comparaison (Maj)
   for _, tt in ipairs(MainFirst(pending)) do
@@ -4730,9 +5080,12 @@ driver:SetScript("OnUpdate", function(self, elapsed)
       if tt:IsShown() then TP.Handle(tt, data) else Release(tt) end
     end
   end
-  for tt, st in pairs(owned) do
+  for _, tt in ipairs(MainFirst(owned)) do
+    local st = owned[tt]
     local p = panels[tt]
-    if tt ~= GameTooltip and not owned[GameTooltip] then
+    if not st then
+      -- retiree entre-temps par un Release / Handle precedent
+    elseif tt ~= GameTooltip and not owned[GameTooltip] then
       Release(tt)
     elseif tt:IsShown() then
       st.seen = true
