@@ -441,3 +441,30 @@ ajoutées par les addons n'ont pas de donnée -> `extras`.
   valeur par API (`TP.AuctionPrice` : Auctionator, TSM DBMarket / DBMinBuyout / DBRecent, Auctioneer `GetMarketValue` (rien sans scan ; son SimpleAuction = marchand x3, non repris), MakeSpace `Data.AuctionPriceCeiling` / `AuctionLone`, pas `AuctionAboveCap`). Les autres
   lignes à somme des addons (Informant, Auctioneer, TSM...) restent dans « Lignes d'autres addons » (extras) : une règle « toute
   somme = enchères » a été essayée puis retirée (une dizaine de lignes sur Forever).
+
+## Titre par addon (`extras`)
+
+- `TP.TrackSources` (GameTooltip, ShoppingTooltip1/2) : `hooksecurefunc` sur `AddLine` / `AddDoubleLine` ; numéro de
+  ligne → 1er segment de chemin de `debugstack` qui est un addon chargé (`IsAddOnLoaded`, format de pile indifférent ;
+  Blizzard_* sautés ; AishCore en premier = rien). `/aishtip` affiche `[dossier]` sur chaque ligne. Vidé à `OnTooltipCleared`.
+- `NativeLines` → `x.src` → `line.src` (lecteurs objet / sort / unité). `Compose` : lignes `extras` regroupées par
+  addon (ordre d'arrivée), séparateur virtuel titré (`divText` = Title du `.toc` nettoyé, `_hit` = bloc `extras`).
+- Réglages du bloc : `addonHdr` (false = coupé), `addonHdrStyle`, `addonHdrFont`, `addonHdrOutline`, `addonHdrSize`, `addonHdrCaps`, `addonHdrColor`,
+  `addonHdrLine`, `addonHdrBefore` / `addonHdrAfter`. Lignes sans addon identifié : groupe sans titre, à son rang d'arrivée.
+- Limite : un addon qui réécrit une ligne existante (`SetText`) au lieu d'en ajouter une n'est pas attribué.
+- Pile sans aucun addon (interface de Blizzard : arbre de talents...) → `src = "_blizz"` : ligne sans donnée classée
+  `other` (pas `extras`, donc jamais masquée par la touche des infos d'addons).
+- Talents à plusieurs rangs : en-têtes « Rang N » (`TP.IsRankHeader`, mot `RANK` du jeu) classés `desc`, à leur place
+  entre les descriptions.
+- En-têtes de rang : rendus en section (`divAlign = "LEFT"` de `Divider` : texte à gauche, trait jusqu'au bord) si
+  `rankDiv ~= false` sur le bloc `desc` ; réglages `rankStyle/Font/Outline/Size/Caps/Color/Line/Before/After`.
+  « Rang 1/2 » (rang du talent sous le nom) n'en est pas un.
+
+## Unité du monde quittée (délai de grâce)
+
+- Survol perdu (mouseover lisible absent, ou fondu du moteur détecté : opacité lisible entre 0 et 0,995, même avec
+  identité secrète) → `TP.GraceStart` : panneau gardé plein, infobulle de Blizzard **garée** (`TT.Park`, `TT.graceHold`
+  respecté par `ApplyVis`) : le fondu du moteur, reposé à chaque image, se superposait au panneau.
+- Nouveau survol = `SetOwner` du jeu : `graceHold` effacé (`OnSetOwner`), `lostAt` effacé (`TP.Reset`).
+- Délai écoulé (`unitHideDelay`, 1 s par défaut, sans réglage dans le GUI) : `GameTooltip:Hide()` (comme un
+  OnLeave), panneau retiré avec son animation de sortie.

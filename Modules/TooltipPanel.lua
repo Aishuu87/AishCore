@@ -370,6 +370,90 @@ function TP.Loose(s)
   if type(s) ~= "string" or Sec(s) then return "" end
   return (Plain(s):gsub("\194\160", ""):lower():gsub("[^%a\128-\255]", ""))
 end
+-- Addon d'origine des lignes ajoutees (titre par addon du champ "Lignes d'autres addons") : AddLine / AddDoubleLine
+-- suivis ; 1er dossier d'addon de la pile d'appel, Blizzard_* sautes. AishCore en premier = ligne a nous (une ligne
+-- de Blizzard demandee par un addon, ex. SetBagItem depuis un sac, est une ligne de donnees : jamais "extras").
+-- (aucun local de plus : fichier a la limite des 200)
+TP.SRC = { line = setmetatable({}, { __mode = "k" }),   -- infobulle -> { [n de ligne] = dossier }
+  tracked = setmetatable({}, { __mode = "k" }), title = {}, isAddon = {} }
+
+function TP.SRC.Track(tt)
+  local lineSrc = TP.SRC.line
+  if not TP.Enabled() then return end
+  local n = tt:NumLines()
+  if Sec(n) or type(n) ~= "number" or n < 1 then return end
+  -- Appel direct (via pcall, le 1er niveau lu serait cette fonction : AishCore -> ligne prise pour la notre)
+  local st = debugstack(2, 16, 0)
+  -- Pile secrete (valeurs secretes dans la pile : survol rapide d'une unite) : origine inconnue
+  if Sec(st) or type(st) ~= "string" then return end
+  local S = TP.SRC
+  -- Chemin de chaque niveau (formats variables : [string "@Interface/AddOns/X/f.lua"], [Interface/AddOns/X/f.lua],
+  -- X/f.lua:12, ...ns/X/f.lua tronque) : 1er segment qui est un addon charge
+  for ln in st:gmatch("[^\n]+") do
+    local path = ln:match('^%[string "@?(.-)"%]') or ln:match("^%[(.-)%]") or ln:match("^(.-%.[lx][um][al]):%d")
+    if path and path ~= "C" and not path:find("TooltipPanel.lua", 1, true) then
+      path = path:gsub("\\", "/")
+      local seg = path:match("^(.*)/[^/]*$") or ""
+      for f in seg:gmatch("[^/]+") do
+        local isA = S.isAddon[f]
+        if not isA then
+          -- (vrai seul mis en cache : addon charge a la demande plus tard)
+          local okL, v = pcall((C_AddOns and C_AddOns.IsAddOnLoaded) or IsAddOnLoaded, f)
+          isA = okL and v and not f:find("^%.") and true or false
+          if isA then S.isAddon[f] = true end
+        end
+        if isA then
+          if f:find("^Blizzard_") then break end   -- niveau de Blizzard : suivant
+          if f == addonName then return end
+          local t = lineSrc[tt]
+          if not t then t = {}; lineSrc[tt] = t end
+          t[n] = f
+          return
+        end
+      end
+    end
+  end
+  -- Aucun addon dans la pile : ligne ajoutee par l'interface de Blizzard (arbre de talents...), pas "autres addons"
+  local t = lineSrc[tt]
+  if not t then t = {}; lineSrc[tt] = t end
+  t[n] = "_blizz"
+end
+
+function TP.TrackSources(tt)
+  local S = TP.SRC
+  if not tt or S.tracked[tt] then return end
+  S.tracked[tt] = true
+  hooksecurefunc(tt, "AddLine", S.Track)
+  hooksecurefunc(tt, "AddDoubleLine", S.Track)
+  tt:HookScript("OnTooltipCleared", function(self)
+    local t = S.line[self]
+    if t then wipe(t) end
+  end)
+end
+for _, n in ipairs({ "GameTooltip", "ShoppingTooltip1", "ShoppingTooltip2" }) do
+  if _G[n] then TP.TrackSources(_G[n]) end
+end
+
+function TP.LineSources(tt)
+  local t = TP.SRC.line[tt]
+  return t and next(t) and t or nil
+end
+
+-- Nom affiche d'un addon : Title du .toc sans codes couleur / textures, sinon dossier
+function TP.SourceTitle(folder)
+  if folder == "_pv" then return L["TTD_PV_ADDON"] end   -- apercu du concepteur
+  local t = TP.SRC.title[folder]
+  if t then return t end
+  local get = (C_AddOns and C_AddOns.GetAddOnMetadata) or GetAddOnMetadata
+  local ok, v = pcall(get, folder, "Title")
+  t = ok and type(v) == "string" and v or ""
+  t = t:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", ""):gsub("|A.-|a", "")
+  t = t:gsub("^%s+", ""):gsub("%s+$", "")
+  if t == "" then t = folder end
+  TP.SRC.title[folder] = t
+  return t
+end
+
 local function NativeLines(tt, data, name1)
   local name = tt:GetName()
   if not name then return end
@@ -409,6 +493,7 @@ local function NativeLines(tt, data, name1)
     end
   end
   local out = {}
+  local srcs = TP.LineSources(tt)
   wipe(TP.SECRET)
   wipe(TP.SECRET_UNK)
   TP.secretSeen = false
@@ -451,7 +536,7 @@ local function NativeLines(tt, data, name1)
         local kl = bi or known[l] or (lk ~= "" and looseKnown[lk]) or nil
         local ty = kl and kl.type
         if kl and ty == nil then ty = true end
-        out[#out + 1] = { l = l, r = r, pl = pl, lc = { lr, lg, lb }, rc = rc, kl = kl, ty = ty }
+        out[#out + 1] = { l = l, r = r, pl = pl, lc = { lr, lg, lb }, rc = rc, kl = kl, ty = ty, src = srcs and srcs[i] }
       end
     end
   end
@@ -805,7 +890,7 @@ ClassifyItem0 = function(x, st, hasData)
     return "name"
   end
   -- Ligne d'un autre addon posee a droite seule ("Appris." de CanIMogIt...)
-  if pl == "" and r then st.afterName = false; return "extras" end
+  if pl == "" and r then st.afterName = false; return x.src == "_blizz" and "other" or "extras" end
   -- Valeur aux encheres d'Auctionator : champ a part
   if r and not (ty ~= nil and ty ~= true) and TP.AuctionSuffix(pl) then return "auction" end
   -- Recette : apres "Utiliser : vous apprend..." et une ligne vide, l'infobulle de l'objet fabrique, puis (apres
@@ -933,7 +1018,7 @@ ClassifyItem0 = function(x, st, hasData)
   if pl:match("^[%+%-]%s?%d") then return "stats" end
   if pl:match("^<.+>$") then return "hint" end
   if IsRed(lc) then return "require" end
-  if hasData and ty == nil then return "extras" end
+  if hasData and ty == nil then return x.src == "_blizz" and "other" or "extras" end
   return "other"
 end
 
@@ -1095,9 +1180,9 @@ local function ReadItem(tt, data)
         local tn = tostring(x.ty)
         for k, v in pairs(LT) do if v == x.ty then tn = k end end
         print("|cffffcc00[AishTip]|r " .. el .. " <- type=" .. tn .. " | " .. tostring(x.pl):gsub("|", "||")
-          .. (x.r and (" || R=" .. tostring(x.r):gsub("|", "||")) or ""))
+          .. (x.r and (" || R=" .. tostring(x.r):gsub("|", "||")) or "") .. (x.src and (" [" .. x.src .. "]") or ""))
       end
-      local line = { el = el, l = x.l, r = x.r, lc = x.lc, rc = x.rc }
+      local line = { el = el, l = x.l, r = x.r, lc = x.lc, rc = x.rc, src = x.src }
       -- Nom de l'objet fabrique : le jeu le precede d'un retour a la ligne
       if el == "recipeItem" and type(x.l) == "string" and not Sec(x.l) then line.l = x.l:gsub("^[\r\n]+", "") end
       -- Objet fabrique : chaque ligne classee comme dans une infobulle d'objet (nom, liaison, armure, stats...) pour
@@ -1221,6 +1306,27 @@ local SPELL_TIME_PATS = { "SPELL_TIME_REMAINING_SEC", "SPELL_TIME_REMAINING_MIN"
   "SPELL_TIME_REMAINING_DAYS" }
 
 local ValuePart
+-- Mots : RANK, debut de TOOLTIP_TALENT_RANK ("Rang %d/%d"), formes fixes ; espaces insecables acceptes
+function TP.IsRankHeader(pl)
+  if type(pl) ~= "string" or Sec(pl) or #pl > 40 then return false end
+  if not TP.rankWords then
+    local ws, seen = {}, {}
+    local function Add(w)
+      if type(w) ~= "string" then return end
+      w = Plain(w):gsub("%%.*$", ""):gsub("[%s\194\160:]+$", ""):gsub("^%s+", "")
+      if w ~= "" and not seen[w:lower()] then seen[w:lower()] = true; ws[#ws + 1] = w:lower() end
+    end
+    Add(RANK); Add(TOOLTIP_TALENT_RANK); Add(TRADESKILL_RECIPE_LEVEL_TOOLTIP_RANK)
+    for _, w in ipairs({ "Rank", "Rang", "Rango", "Stufe" }) do Add(w) end
+    TP.rankWords = ws
+  end
+  local t = pl:gsub("\194\160", " "):gsub("\226\128\175", " "):lower()
+  for _, w in ipairs(TP.rankWords) do
+    if t:find("^%s*" .. w:gsub("%p", "%%%0") .. "%s*%d+%s*:?%s*$") then return true end
+  end
+  return false
+end
+
 local function ClassifySpell(x, st, hasData)
   local pl, r, ty, lc = x.pl, x.r, x.ty, x.lc
   st.i = (st.i or 0) + 1
@@ -1232,6 +1338,9 @@ local function ClassifySpell(x, st, hasData)
   if ty ~= nil and ty ~= true and IsLT(ty, "SpellName") then return "name" end
   if MatchAny(pl, SPELL_TIME_PATS) then return "time" end
   if IsRed(lc) then return "require" end
+  -- Talent a plusieurs rangs (arbre de talents) : "Rang 1", "Rang 2"... avant chaque description -> dans la
+  -- description, a sa place
+  if not r and TP.IsRankHeader(pl) then st.desc = true; return "desc" end
   if not st.desc then
     local exact = false
     for _, n in ipairs(SPELL_VALUE_EXACT) do
@@ -1245,7 +1354,7 @@ local function ClassifySpell(x, st, hasData)
     return "desc"
   end
   if IsYellow(lc) or #pl > 60 then return "desc" end
-  if hasData and ty == nil then return "extras" end
+  if hasData and ty == nil then return x.src == "_blizz" and "other" or "extras" end
   return "other"
 end
 
@@ -1437,7 +1546,7 @@ local function ReadSpell(tt, data)
           model.lines[#model.lines + 1] = { el = ValuePart(Plain(x.r), vi, "r"), l = x.r, lc = x.rc or x.lc }
         end
       else
-        model.lines[#model.lines + 1] = { el = el, l = x.l, r = x.r, lc = x.lc, rc = x.rc }
+        model.lines[#model.lines + 1] = { el = el, l = x.l, r = x.r, lc = x.lc, rc = x.rc, src = x.src }
       end
     end
   end
@@ -1567,7 +1676,7 @@ local function ClassifyUnit(x, st, hasData)
     if IsYellow(x.lc) and (st.level or st.quest) then st.quest = true; return "quest" end
     if st.quest and (pl:find("%d+%s*/%s*%d+") or pl:find("^%s*%-") or x.l:find("^%s")) then return "quest" end
   end
-  if hasData and ty == nil then return "extras" end
+  if hasData and ty == nil then return x.src == "_blizz" and "other" or "extras" end
   return "other"
 end
 
@@ -1739,14 +1848,41 @@ local function SplitGuild(gl, id)
   return out
 end
 
-local function ReadUnit(tt, data)
+-- Unite de l'infobulle : GetUnit ; sinon jeton du cadre proprietaire (groupe / raid d'un autre addon : "party1") ;
+-- sinon mouseover (ennemis en instance : jeton secret), seulement s'il designe le meme GUID que les donnees (survol
+-- rapide : mouseover encore sur l'unite precedente -> portrait et couleur d'une autre). GUID illisible : mouseover
+-- accepte (portrait et barre de vie affiches sans rien lire).
+function TP.FindUnit(tt, data)
   local unit = TipUnit(tt)
-  -- Unite non donnee par le jeu (ennemis en instance : jeton secret) : l'unite survolee, pour le portrait et la
-  -- barre de vie (affiches sans rien lire)
-  if not unit and tt == GameTooltip then
-    local okE, e = pcall(UnitExists, "mouseover")
-    if okE and (Sec(e) or e) then unit = "mouseover" end
+  if unit then return unit end
+  local guid = type(data) == "table" and data.guid
+  if Sec(guid) or type(guid) ~= "string" then guid = nil end
+  local okO, owner = pcall(tt.GetOwner, tt)
+  if okO and owner and not Sec(owner) and type(owner) == "table" then
+    local okU, u = pcall(function()
+      local v = rawget(owner, "unit")
+      if (v == nil or Sec(v)) and owner.GetAttribute then v = owner:GetAttribute("unit") end
+      return v
+    end)
+    if okU and type(u) == "string" and not Sec(u) and u ~= "" then
+      local e = UnitExists(u)
+      if Sec(e) or e then
+        local g = UnitGUID(u)
+        if not guid or Sec(g) or g == guid then return u end
+      end
+    end
   end
+  if tt == GameTooltip then
+    local okE, e = pcall(UnitExists, "mouseover")
+    if okE and (Sec(e) or e) then
+      local g = UnitGUID("mouseover")
+      if not guid or Sec(g) or g == guid then return "mouseover" end
+    end
+  end
+end
+
+local function ReadUnit(tt, data)
+  local unit = TP.FindUnit(tt, data)
   local lines, _, hasData = NativeLines(tt, data)
   if not lines then return end
   local model = { kind = "unit", lines = {}, unit = unit, portrait = unit }
@@ -1771,7 +1907,7 @@ local function ReadUnit(tt, data)
     if not x.blank then
       i = i + 1
       st.i = i
-      local line = { el = ClassifyUnit(x, st, hasData), l = x.l, r = x.r, lc = x.lc, rc = x.rc }
+      local line = { el = ClassifyUnit(x, st, hasData), l = x.l, r = x.r, lc = x.lc, rc = x.rc, src = x.src }
       -- Quetes : objectif ("- ...", "x/y") -> puce du gabarit a la place du tiret ; titre : sans puce
       if line.el == "quest" and type(line.l) == "string" and not Sec(line.l) then
         local pq = Plain(line.l)
@@ -2364,10 +2500,47 @@ local function Compose(model, tpl, withBadge)
             if #mapped > 0 then has = true end
             list = nil
           end
+          -- Lignes d'autres addons : regroupees par addon (ordre d'arrivee), titre centre entre deux traits par groupe
+          if list and b.el == "extras" and b.addonHdr ~= false then
+            local order, groups, any = {}, {}, false
+            for _, ln in ipairs(list) do
+              local k = (ln.src ~= "_blizz" and ln.src) or ""
+              if k ~= "" then any = true end
+              if not groups[k] then groups[k] = {}; order[#order + 1] = k end
+              table.insert(groups[k], ln)
+            end
+            if any then
+              for _, k in ipairs(order) do
+                local g = groups[k]
+                if pending then rows[#rows + 1] = { div = pending, zone = pendingZone }; pending = nil end
+                if k ~= "" then
+                  rows[#rows + 1] = { zone = zone, div = {
+                    divider = b.addonHdrStyle or "fade", divText = TP.SourceTitle(k), divCaps = b.addonHdrCaps == true,
+                    divTextSize = b.addonHdrSize or 10, divTextColor = b.addonHdrColor, font = b.addonHdrFont or b.font,
+                    outline = b.addonHdrOutline or b.outline, color = b.addonHdrLine, height = 1, divGap = 6,
+                    spaceBefore = b.addonHdrBefore or 6, spaceAfter = b.addonHdrAfter or 3, _hit = b } }
+                end
+                for i, ln in ipairs(g) do
+                  rows[#rows + 1] = { b = b, ln = ln, zone = zone, first = i == 1, last = i == #g }
+                end
+              end
+              has = true
+              list = nil
+            end
+          end
           if list then
             for i, ln in ipairs(list) do
               local last = rows[#rows]
-              if i == 1 and b.sameLine and not ln.bar and last and not last.div and not last.cols and not last.grid and last.inline
+              if b.el == "desc" and b.rankDiv ~= false and type(ln.l) == "string" and not Sec(ln.l)
+                 and TP.IsRankHeader(Plain(ln.l)) then
+                -- Talent a plusieurs rangs : "Rang 2" en titre de section (texte, puis trait en fondu)
+                if pending then rows[#rows + 1] = { div = pending, zone = pendingZone }; pending = nil end
+                rows[#rows + 1] = { zone = zone, div = {
+                  divider = b.rankStyle or "fade", divAlign = "LEFT", divText = Plain(ln.l), divCaps = b.rankCaps == true,
+                  divTextSize = b.rankSize or b.size or 11, divTextColor = b.rankColor or ln.lc,
+                  font = b.rankFont or b.font, outline = b.rankOutline or b.outline, color = b.rankLine, height = 1,
+                  divGap = 6, spaceBefore = b.rankBefore or 6, spaceAfter = b.rankAfter or 2, _hit = b } }
+              elseif i == 1 and b.sameLine and not ln.bar and last and not last.div and not last.cols and not last.grid and last.inline
                  and last.zone == zone then
                 -- Plusieurs elements sur la meme ligne (niveau + race + classe) : a la suite du premier
                 last.inline.more = last.inline.more or {}
@@ -3156,7 +3329,24 @@ local function Divider(p, d, x0, avail, y, q)
       t:SetPoint("TOPLEFT", p, "TOPLEFT", xp * u, -yPx * u)
       Grad(t, "HORIZONTAL", col, a1, a2)
     end
-    if midW > 0 then
+    if midW > 0 and d.divAlign == "LEFT" then
+      -- Texte a gauche, trait apres lui jusqu'au bord (fondu vers la droite)
+      local gap = Px(d.divGap or 6)
+      local left = xPx * u
+      local midY = y + full / 2
+      if ib then
+        Bullet(p, ib, left, midY, q, nil, 0)
+        left = left + iw + 5
+      end
+      if cfs then
+        cfs:SetWidth(cw)
+        cfs:SetJustifyH("LEFT")
+        cfs:SetPoint("TOPLEFT", p, "TOPLEFT", left, -(y + math.floor((full - ch) / 2 + 0.5)))
+      end
+      local r0 = xPx + Px(midW) + gap
+      local r1 = math.max(0, xPx + wPx - r0)
+      if r1 > 0 then Seg(r0, r1, a, d.divider == "fade" and 0 or a) end
+    elseif midW > 0 then
       -- Trait coupe au centre : un trou de la largeur du contenu + marge (d.divGap) de chaque cote
       local gap = Px(d.divGap or 6)
       local cx = xPx + math.floor(wPx / 2)
@@ -3215,6 +3405,9 @@ end
 function TP.UpdateHealth(p)
   local u = p.hpUnit
   if not u or not p.hp:IsShown() and p.hp._init then return end
+  -- Unite perdue (mouseover quitte, fondu en cours) : derniere valeur gardee, sinon barre videe d'un coup
+  local okE, e = pcall(UnitExists, u)
+  if okE and not Sec(e) and not e then return end
   p.hp._init = true
   pcall(function()
     p.hp:SetMinMaxValues(0, UnitHealthMax(u))
@@ -3719,16 +3912,20 @@ local function ColTexts(b, ln, q)
   -- "de portee", "d'incantation", "of cooldown" -> "portee", "incantation", "cooldown"
   if cap then cap = cap:gsub("^[Dd]e%s+", ""):gsub("^[Dd]\226\128\153", ""):gsub("^[Dd]'", ""):gsub("^of%s+", "") end
   if not cap or cap == "" then cap = TP.ElementLabel(b.el) end
-  -- "Instantane" -> "Instant" (tient dans une colonne)
+  -- "Instantane" -> "Instant" (tient dans une colonne) ; instantane ou passif : valeur seule, sans legende
+  local bare = false
   if not v and (Plain(SPELL_CAST_TIME_INSTANT or "") == val or Plain(SPELL_CAST_TIME_INSTANT_NO_MANA or "") == val) then
     val = L["TTD_INSTANT"]
+    bare = true
+  elseif not v and Plain(SPELL_PASSIVE or "") == val then
+    bare = true
   end
   local function Fmt(f)
     f = f:gsub("%%([vl])", function(k) return k == "v" and val or cap end):gsub("\\n", "\n")
     return Strip(f)
   end
   local t1 = Fmt(TP.LocText(b.cl1 or "%v"))
-  local t2 = Fmt(TP.LocText(b.cl2 or "%l"))
+  local t2 = bare and "" or Fmt(TP.LocText(b.cl2 or "%l"))
   if b.caps then t1 = Caps(t1) end
   if b.capCaps ~= false then t2 = Caps(t2) end
   local c1 = LineColor(b.color, ln.lc, b.keepRed, q)
@@ -4327,7 +4524,21 @@ end
 
 local function NumLines(tt)
   local n = tt:NumLines()
-  if Sec(n) then return -1 end
+  if Sec(n) then
+    -- Nombre secret (unite d'un cadre de groupe en instance) : lignes affichees comptees, comme NativeLines ; sinon
+    -- -1 a chaque image et les lignes arrivees apres le 1er rendu (niveau, guilde...) jamais relues
+    local name = tt:GetName()
+    if not name then return -1 end
+    n = 0
+    for i = 1, 60 do
+      local f = _G[name .. "TextLeft" .. i]
+      if not f then break end
+      local okS, sh = pcall(f.IsShown, f)
+      if not okS or Sec(sh) or not sh then break end
+      n = i
+    end
+    return n
+  end
   return n or 0
 end
 
@@ -4354,6 +4565,49 @@ function TP.Owns(tt) return owned[tt] ~= nil end
 -- La vraie infobulle reste affichee mais transparente
 local faded = setmetatable({}, { __mode = "k" })
 local settingAlpha = false
+-- Delai de grace (unite du monde quittee) : comme l'infobulle de Blizzard, qui reste presque opaque au debut de son
+-- fondu et revient si l'unite est survolee de nouveau. Panneau garde plein ; l'infobulle de Blizzard est garee
+-- (son fondu, pose par le moteur a chaque image, se superposait au panneau). Nouveau survol = SetOwner du jeu :
+-- delai annule (OnSetOwner de Tooltips.lua), nouveau rendu. Delai ecoule : infobulle fermee.
+function TP.GraceDelay()
+  local d = Cfg().unitHideDelay
+  return type(d) == "number" and d or 1
+end
+function TP.GraceStart(tt, st)
+  if st.lostAt then return end
+  st.lostAt = GetTime()
+  local T = TTm()
+  if T and T.Park then
+    T.graceHold = true
+    pcall(T.Park, tt)
+  end
+  if TP.Dbg then TP.Dbg(tt, "survol perdu : delai de grace") end
+end
+function TP.GraceEnd(tt)
+  local T = TTm()
+  if T and T.graceHold then
+    T.graceHold = nil
+    -- garee aussi par une regle de visibilite : laissee garee
+    local sup = T.Suppressed and T.Suppressed()
+    if not sup and T.Unpark then pcall(T.Unpark, tt) end
+  end
+end
+
+-- Barre de vie de Blizzard : ancree sous l'infobulle, hors du panneau -> visible a chaque image ou le jeu rend
+-- l'opacite a l'infobulle (fondu des unites du monde). Transparente avec elle ; rendue a 1 (ou 0 si l'option
+-- "barre de vie" du module est coupee) a la liberation.
+function TP.NativeBar(tt, transparent)
+  local bar = tt == GameTooltip and GameTooltipStatusBar
+  if not bar then return end
+  local want = 0
+  if not transparent then
+    local c = Cfg()
+    want = (c.enabled == true and c.showHealthBar == false) and 0 or 1
+  end
+  local a = bar:GetAlpha()
+  if Sec(a) or a ~= want then bar:SetAlpha(want) end
+end
+
 local function NativeAlpha(tt, transparent)
   if transparent then
     faded[tt] = true
@@ -4363,11 +4617,13 @@ local function NativeAlpha(tt, transparent)
       tt:SetAlpha(0)
       settingAlpha = false
     end
+    TP.NativeBar(tt, true)
   elseif faded[tt] then
     faded[tt] = nil
     settingAlpha = true
     tt:SetAlpha(1)
     settingAlpha = false
+    TP.NativeBar(tt, false)
   end
 end
 
@@ -4386,6 +4642,7 @@ local pending = setmetatable({}, { __mode = "k" })   -- infobulle -> donnees a d
 local resetting = setmetatable({}, { __mode = "k" }) -- SetOwner recu : rendue a Blizzard si rien ne suit d'ici la prochaine image
 
 local function Release(tt)
+  if tt == GameTooltip and TP.GraceEnd then TP.GraceEnd(tt) end
   pending[tt] = nil
   resetting[tt] = nil
   local was = owned[tt]
@@ -4407,6 +4664,7 @@ TP.Release = Release
 -- image, annulee si l'infobulle est remplie entre-temps (TP.Queue).
 function TP.Reset(tt)
   lastData[tt] = nil
+  if owned[tt] then owned[tt].lostAt = nil end   -- unite survolee de nouveau : fin du delai de grace
   if owned[tt] or pending[tt] then
     resetting[tt] = true
     -- SetOwner (moteur) peut remettre l'opacite : l'infobulle Blizzard apparaissait une image
@@ -4516,7 +4774,7 @@ local function AnimStop(p, hide)
   pcall(AnimShift, p, 0, 0)
   p._out = nil
   p:SetAlpha(1)
-  if hide then p:Hide() end
+  if hide then p:Hide(); p._hiddenAt = GetTime() end
 end
 animFrame:SetScript("OnUpdate", function(self)
   local now = GetTime()
@@ -4527,6 +4785,8 @@ animFrame:SetScript("OnUpdate", function(self)
       e = t * t                          -- sortie : accelere
       p:SetAlpha(1 - e)
       pcall(AnimShift, p, a.dx * e, a.dy * e)
+      -- Panneau rendu (infobulle liberee) mais qui suivait le curseur : il le suit jusqu'a la fin de sa sortie
+      if p.follow then pcall(FollowCursor, p) end
     else
       e = 1 - (1 - t) ^ 3                -- entree : ralentit en arrivant
       p:SetAlpha(e)
@@ -4554,6 +4814,9 @@ function TP.SetupAnim(p)
 end
 function TP.AnimIn(p)
   if not p.anim or p._out then return end
+  -- Reaffiche juste apres sa disparition (survol rapide d'une unite a l'autre, aller-retour) : sans fondu d'entree,
+  -- sinon il clignote a chaque passage
+  if p._hiddenAt and GetTime() - p._hiddenAt < 0.5 then return end
   local c = Cfg()
   local dur = c.animInTime or 0.2
   if c.animIn == false or dur <= 0 then return end
@@ -4561,8 +4824,8 @@ function TP.AnimIn(p)
 end
 function TP.ShowPanel(p)
   if p._out then
+    -- Sortie interrompue (unite survolee de nouveau) : reprise a pleine opacite, pas de nouveau fondu d'entree
     AnimStop(p)
-    TP.AnimIn(p)
     return
   end
   p:Show()
@@ -4574,6 +4837,7 @@ function TP.HidePanel(p)
   if not p.anim or c.animOut == false or dur <= 0 then
     if animating[p] then AnimStop(p) end
     p:Hide()
+    p._hiddenAt = GetTime()
     return
   end
   AnimStart(p, true, dur)
@@ -4726,7 +4990,16 @@ local function HookNative(tt)
   -- Filet : verifie a chaque image, avant le dessin, par l'infobulle elle-meme
   tt:HookScript("OnUpdate", function(self)
     if faded[self] and (owned[self] or pending[self]) then
+      TP.NativeBar(self, true)
       local a = self:GetAlpha()
+      -- Fondu du moteur (unite du monde quittee, ancrage fixe) : opacite entre 0 et 1 reposee a chaque image, plus
+      -- forte que la notre -> superposition. Survol perdu (meme quand UnitExists("mouseover") est secret) :
+      -- infobulle fermee, le panneau part avec son animation de sortie
+      local st = owned[self]
+      if st and st.kind == "unit" and self == GameTooltip and not Sec(a) and a > 0 and a < 0.995 then
+        TP.GraceStart(self, st)
+        return
+      end
       if Sec(a) or a ~= 0 then
         if TP.dbgPos and TP.Dbg then TP.Dbg(self, "opacite remise par le jeu (rattrapee)") end
         NativeAlpha(self, true)
@@ -4907,7 +5180,7 @@ function TP.Handle(tt, data, force)
     return false
   end
   owned[tt] = { data = data, kind = kind, n = NumLines(tt), seen = prev and prev.seen, age = prev and prev.age or 0,
-    world = kind == "unit" and model.unit == "mouseover", sig = sig, fade = prev and prev.fade, gone = prev and prev.gone, id = model.id }
+    world = kind == "unit" and model.unit == "mouseover", noUnit = kind == "unit" and not model.unit, sig = sig, fade = prev and prev.fade, gone = prev and prev.gone, id = model.id }
   -- Meme objet redessine (lignes d'addons ajoutees) : disposition des comparaisons conservee
   local same = prev and model.id ~= nil and prev.id == model.id
   owned[tt].cmpLeft, owned[tt].cmpInner = same and prev.cmpLeft or nil, same and prev.cmpInner or nil
@@ -5089,16 +5362,26 @@ driver:SetScript("OnUpdate", function(self, elapsed)
       Release(tt)
     elseif tt:IsShown() then
       st.seen = true
-      if NumLines(tt) ~= st.n then TP.Handle(tt, st.data) end
+      if NumLines(tt) ~= st.n then TP.Handle(tt, st.data)
+      elseif st.noUnit and (st.unitTry or 0) < 60 then
+        -- Unite pas encore connue au 1er rendu (portrait, barre de vie absents) : nouveau rendu des qu'elle l'est
+        local n = (st.unitTry or 0) + 1
+        st.unitTry = n
+        if TP.FindUnit(tt, st.data) then
+          TP.Handle(tt, st.data, true)
+          if owned[tt] then owned[tt].unitTry = 60 end   -- une fois : unite toujours introuvable = pas d'unite
+        end
+      end
       if p and owned[tt] then
         if st.world then
           local e = UnitExists("mouseover")
-          if not Sec(e) and not e then
-            st.fade = (st.fade or 0) + elapsed
-            local a = 1 - st.fade / 0.25
-            if a <= 0 then st.gone = true; a = 0 end
-            p:SetAlpha(math.max(0, a))
-          end
+          if not Sec(e) and not e and tt == GameTooltip then TP.GraceStart(tt, st) end
+        end
+        if st.lostAt and GetTime() - st.lostAt >= TP.GraceDelay() then
+          -- Delai ecoule sans nouveau survol : infobulle fermee (comme un OnLeave), le panneau part avec son
+          -- animation de sortie (liberation a l'image suivante)
+          TP.GraceEnd(tt)
+          pcall(tt.Hide, tt)
         end
         TP.Sync()
         if p.follow then
@@ -5122,7 +5405,7 @@ driver:SetScript("OnUpdate", function(self, elapsed)
       end
     else
       st.age = (st.age or 0) + 1
-      if st.seen or st.age > 5 then Release(tt) elseif p then p:Hide() end
+      if st.seen or st.age > 5 then Release(tt) elseif p then p:Hide(); p._hiddenAt = GetTime() end
     end
   end
   if not next(owned) and not next(pending) and not next(resetting) then self:Hide() end
@@ -5133,6 +5416,11 @@ local modEv = CreateFrame("Frame")
 modEv:RegisterEvent("MODIFIER_STATE_CHANGED")
 modEv:SetScript("OnEvent", function()
   if not TP.Enabled() then return end
+  if TP.Dbg then
+    local d = lastData[GameTooltip]
+    TP.Dbg(GameTooltip, "touche modificatrice : donnees=" .. tostring(d ~= nil) .. " affichee=" .. tostring(GameTooltip:IsShown())
+      .. " geree=" .. tostring(owned[GameTooltip] ~= nil) .. " blizzard=" .. tostring(OrigHeld()))
+  end
   for _, tt in ipairs(MainFirst(lastData)) do
     local data = lastData[tt]
     if data and tt:IsShown() then TP.Handle(tt, data) end
@@ -5267,7 +5555,7 @@ local function FullItem(lines)
     { el = "transmog", l = L["TTD_PV_TRANSMOG_NAME"], lc = { 1, 0.5, 1 } },
     { el = "delta", l = ITEM_DELTA_DESCRIPTION or L["TTD_PV_DELTA"], lc = W },
     { el = "delta", l = "+120 " .. (SPELL_STAT1_NAME or "Strength"), lc = GREEN_PV },
-    { el = "extras", l = L["TTD_PV_EXTRAS"], lc = { 0.6, 0.8, 1 } },
+    { el = "extras", l = L["TTD_PV_EXTRAS"], lc = { 0.6, 0.8, 1 }, src = "_pv" },
   }
   for _, x in ipairs(add) do lines[#lines + 1] = x end
 end
@@ -5342,7 +5630,7 @@ local function PreviewSpell(full)
     ls[#ls + 1] = { el = "time", l = F(SPELL_TIME_REMAINING_MIN, 17) or "17 min remaining", lc = GOLD_PV }
     ls[#ls + 1] = { el = "require", l = L["TTD_PV_REQ_SPELL"], lc = { 1, 0.13, 0.13 } }
     ls[#ls + 1] = { el = "other", l = L["TTD_PV_OTHER_SPELL"], lc = { 1, 1, 1 } }
-    ls[#ls + 1] = { el = "extras", l = L["TTD_PV_EXTRAS"], lc = { 0.6, 0.8, 1 } }
+    ls[#ls + 1] = { el = "extras", l = L["TTD_PV_EXTRAS"], lc = { 0.6, 0.8, 1 }, src = "_pv" }
   end
   if Cfg().showIDs ~= "never" then AddOurs(model, "id", L["TOOLTIP_SPELL_ID"], tostring(PV_SPELL)) end
   local T = TTm()
@@ -5421,7 +5709,7 @@ local function PreviewUnit(full)
     ls[#ls + 1] = { el = "quest", l = L["TTD_PV_QUEST_TITLE"], lc = GOLD_PV, noBullet = true }
     ls[#ls + 1] = { el = "quest", l = " - " .. L["TTD_PV_QUEST_OBJ"], lc = { 1, 1, 1 }, qObj = true }
     ls[#ls + 1] = { el = "other", l = L["TTD_PV_OTHER_UNIT"], lc = { 1, 1, 1 } }
-    ls[#ls + 1] = { el = "extras", l = L["TTD_PV_EXTRAS"], lc = { 0.6, 0.8, 1 } }
+    ls[#ls + 1] = { el = "extras", l = L["TTD_PV_EXTRAS"], lc = { 0.6, 0.8, 1 }, src = "_pv" }
     AddOurs(model, "id", L["TOOLTIP_NPC_ID"], "219356")
   end
   return model
@@ -5521,7 +5809,7 @@ local function PreviewMisc()
     { el = "require", l = F(ITEM_MIN_LEVEL, 70) or "Requires Level 70", lc = W },
     { el = "known", l = ITEM_SPELL_KNOWN or "Already known", lc = { 1, 0.13, 0.13 } },
     { el = "other", l = L["TTD_PV_OTHER_ITEM"], lc = W },
-    { el = "extras", l = L["TTD_PV_EXTRAS"], lc = { 0.6, 0.8, 1 } },
+    { el = "extras", l = L["TTD_PV_EXTRAS"], lc = { 0.6, 0.8, 1 }, src = "_pv" },
     { el = "price", l = (SELL_PRICE or "Sell Price") .. ":", r = Money(2500) or "25s", lc = W, rc = W },
   }
   local model = { kind = "item", lines = lines, icon = "Interface\\Icons\\INV_Potion_54", quality = 1, accent = { 1, 1, 1 } }
@@ -5546,7 +5834,7 @@ local function PreviewNPC()
     { el = "quest", l = L["TTD_PV_QUEST_TITLE"], lc = GOLD_PV, noBullet = true },
     { el = "quest", l = " - " .. L["TTD_PV_QUEST_OBJ"], lc = { 1, 1, 1 }, qObj = true },
     { el = "other", l = L["TTD_PV_OTHER_UNIT"], lc = { 1, 1, 1 } },
-    { el = "extras", l = L["TTD_PV_EXTRAS"], lc = { 0.6, 0.8, 1 } },
+    { el = "extras", l = L["TTD_PV_EXTRAS"], lc = { 0.6, 0.8, 1 }, src = "_pv" },
   } }
   AddOurs(model, "target", L["TOOLTIP_TARGET"], L["TOOLTIP_TARGET_YOU"])
   model.lines[#model.lines].rc = { 1, 0.25, 0.25 }
@@ -5825,7 +6113,7 @@ function TP.PV.Footer(m)
   local E = {}
   for _, el in ipairs(TP.ELEMENTS[m.kind] or {}) do E[el] = true end
   if E.other and not has.other then Add({ el = "other", l = L[m.kind == "toy" and "TTD_PV_OTHER_ITEM" or "TTD_PV_OTHER_SPELL"], lc = { 1, 1, 1 } }) end
-  if E.extras and not has.extras then Add({ el = "extras", l = L["TTD_PV_EXTRAS"], lc = { 0.6, 0.8, 1 } }) end
+  if E.extras and not has.extras then Add({ el = "extras", l = L["TTD_PV_EXTRAS"], lc = { 0.6, 0.8, 1 }, src = "_pv" }) end
   if E.cdLeft and not has.cdLeft then
     local at = 2
     for i, ln in ipairs(m.lines) do if ln.el == "cooldown" or ln.el == "duration" or ln.el == "petType" then at = i + 1 end end
@@ -5863,10 +6151,23 @@ function TP.PreviewModel(kind, full, sub)
   local els = sub and TP.SubElements(kind, sub)
   if not els then return model end
   if sub == "talent" then
+    local out = {}
     for _, ln in ipairs(model.lines) do
-      if ln.el == "desc" then ln.l = L["TTD_PV_TALENT_DESC"] end
       if ln.el == "rank" then ln.l = F(TOOLTIP_TALENT_RANK, 1, 2) or "Rank 1/2" end
+      if ln.el == "desc" then
+        -- Talent a plusieurs rangs : en-tetes "Rang 1" / "Rang 2" (section du champ Description)
+        local w = (type(RANK) == "string" and Plain(RANK) ~= "") and Plain(RANK) or "Rank"
+        local wc = { 1, 1, 1 }
+        out[#out + 1] = { el = "desc", l = w .. " 1", lc = wc }
+        ln.l = L["TTD_PV_TALENT_DESC"]
+        out[#out + 1] = ln
+        out[#out + 1] = { el = "desc", l = w .. " 2", lc = wc }
+        out[#out + 1] = { el = "desc", l = L["TTD_PV_TALENT_DESC"], lc = ln.lc }
+      else
+        out[#out + 1] = ln
+      end
     end
+    model.lines = out
   end
   return Keep(model, els)
 end

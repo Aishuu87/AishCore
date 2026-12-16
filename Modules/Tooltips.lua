@@ -206,9 +206,11 @@ end
 -- Infobulle redessinee (Modules/TooltipPanel.lua) : la vraie reste affichee, transparente, sous le panneau
 local function Panel() return ns.TooltipPanel end
 
+-- Delai de grace du panneau (unite du monde quittee) : infobulle de Blizzard garee le temps du delai (cf. TooltipPanel)
+TT.Park, TT.Unpark = Park, Unpark
 local function ApplyVis()
   local tt = GameTooltip
-  if Suppressed() then Park(tt) else Unpark(tt) end
+  if Suppressed() or TT.graceHold then Park(tt) else Unpark(tt) end
   local P = Panel()
   if P then P.Sync() end
 end
@@ -1081,6 +1083,7 @@ local function PostCall(tt, data)
 end
 
 local function OnSetOwner(tt, owner)
+  TT.graceHold = nil   -- nouvelle infobulle (unite survolee de nouveau) : fin du delai de grace
   local P = Panel()
   if P then P.Reset(tt) end
   if parked then Unpark(tt) end

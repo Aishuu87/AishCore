@@ -1416,6 +1416,38 @@ local function BuildInspector(parent)
   reagHdr._when = IsReag
   Slider("el", L["TTD_REAG_COLS"], "reagCols", 1, 3, 1, 1, nil, 2)
 
+  -- Description d'un talent a plusieurs rangs : "Rang 2" en titre de section (texte puis trait)
+  local function IsDesc() local b = Holder(); return b and b.el == "desc" end
+  local rkHdr = Sec("el", L["TTD_SEC_RANKHDR"], function() return Val("rankDiv") ~= false end,
+    function(v) SetProp("rankDiv", (not v) and false or nil) end)
+  rkHdr._when = IsDesc
+  Drop("el", L["TTD_DIV_TYPE"], "rankStyle", {
+    { value = "fade", text = L["TTD_DIV_FADE"] }, { value = "line", text = L["TTD_DIV_LINE"] } }, "fade")
+  Drop("el", L["SETTINGS_FONT"], "rankFont", fonts, "", nil, Empty)
+  Drop("el", L["SETTINGS_TEXT_OUTLINE"], "rankOutline", OUTLINES, "", nil, Empty)
+  Slider("el", L["TTD_ADDONHDR_SIZE"], "rankSize", 6, 20, 1, 11)
+  Check("el", L["TTD_ADDONHDR_CAPS"], "rankCaps", false)
+  ColorPair("el", L["TTD_DIV_TEXT_COLOR"], "rankColor")
+  ColorPair("el", L["TTD_ADDONHDR_LINE"], "rankLine")
+  Slider("el", L["TTD_SPACE_BEFORE"], "rankBefore", 0, 30, 1, 6)
+  Slider("el", L["TTD_SPACE_AFTER"], "rankAfter", 0, 30, 1, 2)
+
+  -- Lignes d'autres addons : regroupees par addon, sous un titre centre entre deux traits (nom de l'addon)
+  local function IsExtras() local b = Holder(); return b and b.el == "extras" end
+  local exHdr = Sec("el", L["TTD_SEC_ADDONHDR"], function() return Val("addonHdr") ~= false end,
+    function(v) SetProp("addonHdr", (not v) and false or nil) end)
+  exHdr._when = IsExtras
+  Drop("el", L["TTD_DIV_TYPE"], "addonHdrStyle", {
+    { value = "fade", text = L["TTD_DIV_FADE"] }, { value = "line", text = L["TTD_DIV_LINE"] } }, "fade")
+  Drop("el", L["SETTINGS_FONT"], "addonHdrFont", fonts, "", nil, Empty)
+  Drop("el", L["SETTINGS_TEXT_OUTLINE"], "addonHdrOutline", OUTLINES, "", nil, Empty)
+  Slider("el", L["TTD_ADDONHDR_SIZE"], "addonHdrSize", 6, 20, 1, 10)
+  Check("el", L["TTD_ADDONHDR_CAPS"], "addonHdrCaps", false)
+  ColorPair("el", L["TTD_DIV_TEXT_COLOR"], "addonHdrColor")
+  ColorPair("el", L["TTD_ADDONHDR_LINE"], "addonHdrLine")
+  Slider("el", L["TTD_SPACE_BEFORE"], "addonHdrBefore", 0, 30, 1, 6)
+  Slider("el", L["TTD_SPACE_AFTER"], "addonHdrAfter", 0, 30, 1, 3)
+
   -- Equipement compare : etiquette "Actuellement equipe" (cadre propre), dans le cadre ou au-dessus
   local cmpHdr = Sec("el", L["TTD_SEC_CMPTAG"], function() return Val("cmpTag") == true end,
     function(v) SetProp("cmpTag", v or nil) end)

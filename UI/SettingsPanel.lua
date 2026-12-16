@@ -13538,35 +13538,70 @@ function Build.BigCursorSection(ctx, container, W)
   ctx:Depends(cbBC, { slBC })
 end
 
--- Petit curseur de valeur sous une case de Rendu graphique (meme style que les seuils des Missing Buffs) :
--- "Valeur : 256 |----o--|". r = { min, max, step } ou { values } (paliers imposes, curseur 1..#values).
-function Build.MiniCVarSlider(container, W, key, r)
+-- ── Rendu graphique ─────────────────────────────────────────────────────────
+-- Deux colonnes de largeur fixe centrees dans la page. Sous chaque case active : un curseur "Base" (valeur
+-- posee partout), puis un curseur par zone cochee dans "Reglages specifiques", aux couleurs de la zone.
+do
+local RENDER_ZONES = {
+  { id = "raid",     label = L["SETTINGS_COMFORT_ZONE_RAID"], tt = L["SETTINGS_COMFORT_ZONE_RAID_TT"],     color = { 0.45, 0.90, 0.25 } },
+  { id = "instance", label = L["SETTINGS_COMFORT_ZONE_INSTANCE"], tt = L["SETTINGS_COMFORT_ZONE_INSTANCE_TT"], color = { 0.55, 0.64, 1.00 } },
+  { id = "city",     label = L["SETTINGS_COMFORT_ZONE_CITY"], tt = L["SETTINGS_COMFORT_ZONE_CITY_TT"],     color = { 1.00, 0.45, 0.15 } },
+}
+local RENDER_COL_W, RENDER_COL_GAP = 300, 40
+local RENDER_CB_H, RENDER_ROW_H = 22, 21
+
+-- Taille d'un pixel physique dans les unites de `region`
+local function RenderPx(region)
+  local _, ph = GetPhysicalScreenSize()
+  local es = region and region.GetEffectiveScale and region:GetEffectiveScale() or 1
+  if not (ph and ph > 0 and es and es > 0) then return 1 end
+  return 768 / ph / es
+end
+
+local function Crisp(t)
+  if t.SetSnapToPixelGrid then t:SetSnapToPixelGrid(true); t:SetTexelSnappingBias(0) end
+  return t
+end
+
+-- Ligne "Base 256 |----o--|" ou "Capitales ..." : libelle a droite d'une colonne fixe, valeur sous la piste,
+-- en bas a gauche du curseur. r = { min, max, step } ou { values } (paliers imposes, curseur 1..#values).
+function Build.MiniCVarSlider(container, W, key, r, zone)
   local CF = ns.Modules and ns.Modules.Comfort
+  local px = RenderPx(container)
   local f = CreateFrame("Frame", nil, container)
-  f:SetSize(W, 18)
+  f:SetSize(W, RENDER_ROW_H)
+  local zc = zone and zone.color
   local lbl = f:CreateFontString(nil, "OVERLAY")
-  lbl:SetFont(ns.Media.fontGui or ns.FONT_FALLBACK, 9, "")
-  lbl:SetPoint("LEFT", 26, 0)
-  lbl:SetWidth(80)
-  lbl:SetJustifyH("LEFT")
-  lbl:SetTextColor(unpack(Theme.textDim or Theme.textNormal))
+  lbl:SetFont(ns.Media.fontGui or ns.FONT_FALLBACK, 10, "")
+  lbl:SetWidth(84)
+  lbl:SetJustifyH("RIGHT")
+  lbl:SetText(zone and zone.label or L["SETTINGS_COMFORT_BASE"])
+  if zc then lbl:SetTextColor(zc[1], zc[2], zc[3], 1) else lbl:SetTextColor(unpack(Theme.textDim or Theme.textNormal)) end
   local sl = CreateFrame("Slider", nil, f)
   sl:SetOrientation("HORIZONTAL")
   sl:SetHeight(12)
-  sl:SetPoint("LEFT", lbl, "RIGHT", 2, 0)
-  sl:SetWidth(math.min(140, W - 120))
+  sl:SetPoint("TOPLEFT", f, "TOPLEFT", 120, -2)
+  sl:SetPoint("TOPRIGHT", f, "TOPRIGHT", -58, -2)
   sl:SetHitRectInsets(-2, -2, -3, -3)
-  local track = sl:CreateTexture(nil, "BACKGROUND")
-  track:SetHeight(2)
+  lbl:SetPoint("RIGHT", sl, "LEFT", -16, 0)
+  local track = Crisp(sl:CreateTexture(nil, "BACKGROUND"))
+  track:SetHeight(2 * px)
   track:SetPoint("LEFT"); track:SetPoint("RIGHT")
-  track:SetColorTexture(1, 1, 1, 0.22)
+  if zc then track:SetColorTexture(zc[1], zc[2], zc[3], 0.35) else track:SetColorTexture(1, 1, 1, 0.22) end
   sl:SetThumbTexture("Interface\\AddOns\\AishCore\\Media\\UI\\SliderThumb.tga")
-  local thumb = sl:GetThumbTexture()
-  thumb:SetSize(10, 10)
-  if thumb.SetSnapToPixelGrid then thumb:SetSnapToPixelGrid(false); thumb:SetTexelSnappingBias(0) end
+  local thumb = Crisp(sl:GetThumbTexture())
+  -- Nombre pair de pixels : centre sur la piste de 2 px
+  local tn = math.max(2, 2 * math.floor(10 / px / 2 + 0.5))
+  thumb:SetSize(tn * px, tn * px)
   local CLR = ns.Modules and ns.Modules.Colors
-  local g = (CLR and CLR.Get and CLR.Get("powerdotsb")) or Theme.sliderThumb
+  local g = zc or (CLR and CLR.Get and CLR.Get("powerdotsb")) or Theme.sliderThumb
   thumb:SetVertexColor(g[1], g[2], g[3], 1)
+  local val = f:CreateFontString(nil, "OVERLAY")
+  val:SetFont(ns.Media.fontGui or ns.FONT_FALLBACK, 9, "")
+  val:SetPoint("TOPRIGHT", thumb, "LEFT", 2, -3)
+  val:SetJustifyH("RIGHT")
+  if zc then val:SetTextColor(zc[1], zc[2], zc[3], 1) else val:SetTextColor(unpack(Theme.textNormal)) end
+  local zid = zone and zone.id
   local vals = r.values
   local minV, maxV, step = r.min, r.max, r.step
   if vals then minV, maxV, step = 1, #vals, 1 end
@@ -13578,8 +13613,7 @@ function Build.MiniCVarSlider(container, W, key, r)
     if r.invert then p = minV + maxV - p end
     return math.floor(p / step + 0.5) * step
   end
-  local function Txt(v) lbl:SetText(string.format(L["SETTINGS_COMFORT_VALUE"], tostring(v))) end
-  local v0 = CF and CF.GetValue(key) or minV
+  local v0 = CF and CF.GetValue(key, zid) or minV
   local p0 = v0
   if vals then
     p0 = 1
@@ -13587,42 +13621,194 @@ function Build.MiniCVarSlider(container, W, key, r)
   elseif r.invert then
     p0 = minV + maxV - v0
   end
-  sl:SetValue(p0); Txt(v0)
+  sl:SetValue(p0); val:SetText(tostring(v0))
   sl:SetScript("OnValueChanged", function(_, p)
     local v = ToValue(p)
-    Txt(v)
-    if CF and CF.GetValue(key) ~= v then CF.SetValue(key, v) end
+    val:SetText(tostring(v))
+    if CF and CF.GetValue(key, zid) ~= v then CF.SetValue(key, v, zid) end
   end)
   return f
+end
+
+-- Case de zone de "Reglages specifiques" : carre et libelle a la couleur de la zone
+local function RenderZoneToggle(container, zone, onChanged)
+  local CF = ns.Modules and ns.Modules.Comfort
+  local c = zone.color
+  local px = RenderPx(container)
+  local b = CreateFrame("Button", nil, container)
+  local box = Crisp(b:CreateTexture(nil, "ARTWORK"))
+  local bn = math.max(2, math.floor(14 / px + 0.5))
+  box:SetSize(bn * px, bn * px)
+  box:SetPoint("LEFT", 0, 0)
+  local check = b:CreateTexture(nil, "OVERLAY")
+  check:SetSize(12, 12)
+  check:SetPoint("CENTER", box)
+  check:SetTexture("Interface\\Buttons\\UI-CheckBox-Check")
+  local lbl = b:CreateFontString(nil, "OVERLAY")
+  lbl:SetFont(ns.Media.fontGui or ns.FONT_FALLBACK, 15, "")
+  lbl:SetPoint("LEFT", box, "RIGHT", 8, 0)
+  lbl:SetText(zone.label)
+  b:SetSize(bn * px + 8 + math.ceil(lbl:GetStringWidth()), 22)
+  -- Decochee : grise (survol : libelle eclairci)
+  local function Paint(hover)
+    local on = CF and CF.GetZoneEnabled(zone.id)
+    check:SetShown(on and true or false)
+    if on then
+      box:SetColorTexture(c[1], c[2], c[3], 1)
+      lbl:SetTextColor(c[1], c[2], c[3], 1)
+    else
+      box:SetColorTexture(unpack(Theme.checkboxOff))
+      local d = hover and Theme.textNormal or (Theme.textDim or Theme.textNormal)
+      lbl:SetTextColor(d[1], d[2], d[3], 1)
+    end
+  end
+  Paint(false)
+  b:SetScript("OnEnter", function(self)
+    Paint(true)
+    GameTooltip:SetOwner(self, "ANCHOR_CURSOR_RIGHT")
+    GameTooltip:SetText(zone.label, c[1], c[2], c[3])
+    local tn = Theme.textNormal; GameTooltip:AddLine(zone.tt, tn[1], tn[2], tn[3], true)
+    GameTooltip:Show()
+  end)
+  b:SetScript("OnLeave", function() Paint(false); GameTooltip:Hide() end)
+  b:SetScript("OnClick", function()
+    local on = not (CF and CF.GetZoneEnabled(zone.id))
+    if CF then CF.SetZoneEnabled(zone.id, on) end
+    PlaySound(on and SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON or SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_OFF)
+    onChanged()
+  end)
+  return b
 end
 
 function Build.ComfortRender(container)
   local ctx = NewLayout(container)
   local W = CONTENT_W
   ctx:Add(SW.CreateSectionHeader(container, L["SETTINGS_COMFORT_SEC_RENDER"], W))
-  -- Deux colonnes ; sous chaque case active, un petit curseur de valeur (masque, page reconstruite, quand on decoche)
-  local halfW = math.floor((W - 8) / 2)
   local CF = ns.Modules and ns.Modules.Comfort
+
+  -- Encadre FPS en haut a droite, rafraichi toutes les 0,2 s tant que la page est affichee
+  local fps = CreateFrame("Frame", nil, container, "BackdropTemplate")
+  fps:SetSize(70, 22)
+  fps:SetPoint("TOPRIGHT", container, "TOPRIGHT", 0, -1)
+  fps:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8x8", edgeFile = "Interface\\Buttons\\WHITE8x8", edgeSize = RenderPx(container) })
+  fps:SetBackdropColor(0, 0, 0, 0.45)
+  local fg = Theme.gold or Theme.accent or { 1, 0.82, 0.2 }
+  fps:SetBackdropBorderColor(fg[1], fg[2], fg[3], 0.5)
+  local fpsTxt = fps:CreateFontString(nil, "OVERLAY")
+  fpsTxt:SetFont(ns.Media.fontGui or ns.FONT_FALLBACK, 11, "")
+  fpsTxt:SetPoint("CENTER", 0, 0)
+  fpsTxt:SetTextColor(1, 1, 1, 1)
+  -- Zone detectee (valeurs appliquees ici), sous l'encadre
+  local zoneTxt = fps:CreateFontString(nil, "OVERLAY")
+  zoneTxt:SetFont(ns.Media.fontGui or ns.FONT_FALLBACK, 10, "")
+  zoneTxt:SetPoint("TOPRIGHT", fps, "BOTTOMRIGHT", 0, -3)
+  zoneTxt:SetJustifyH("RIGHT")
+  local function FpsTick()
+    fpsTxt:SetText(string.format("%d FPS", math.floor((GetFramerate() or 0) + 0.5)))
+    local zid = CF and CF.CurrentZone and CF.CurrentZone()
+    local zone
+    for _, z in ipairs(RENDER_ZONES) do if z.id == zid then zone = z end end
+    if zone and CF.GetZoneEnabled(zone.id) then
+      zoneTxt:SetText(zone.label)
+      zoneTxt:SetTextColor(zone.color[1], zone.color[2], zone.color[3], 1)
+    else
+      zoneTxt:SetText(L["SETTINGS_COMFORT_BASE"])
+      local d = Theme.textDim or Theme.textNormal
+      zoneTxt:SetTextColor(d[1], d[2], d[3], 1)
+    end
+  end
+  local acc = 0
+  fps:SetScript("OnShow", function() acc = 0; FpsTick() end)
+  fps:SetScript("OnUpdate", function(_, dt)
+    acc = acc + dt
+    if acc >= 0.2 then acc = 0; FpsTick() end
+  end)
+  FpsTick()
+  ctx:Overlay(fps)
+
+  local colW, gap = RENDER_COL_W, RENDER_COL_GAP
+  local blockW = 2 * colW + gap
+  local x0 = math.max(0, math.floor((W - blockW) / 2))
+  local x1 = x0 + colW + gap
   local function Rebuild()
     local saved = scrollFrame and scrollFrame:GetVerticalScroll()
     if _invalidateCategory then _invalidateCategory("comfortRender") end
     if saved then C_Timer.After(0, function() if scrollFrame then scrollFrame:SetVerticalScroll(saved) end end) end
   end
-  local function MakeToggle(t)
-    local cb = SW.CreateCheckbox(container, t[2], t[3], halfW)
+
+  -- Reglages specifiques : titre + filet, puis les 3 zones centrees sous lui
+  local hdr = CreateFrame("Frame", nil, container)
+  local hx = x0 + 26
+  hdr:SetSize(W - hx, 24)
+  local ht = hdr:CreateFontString(nil, "OVERLAY")
+  ht:SetFont(ns.Media.fontGui or ns.FONT_FALLBACK, 15, "")
+  ht:SetPoint("LEFT", 0, 0)
+  ht:SetText(L["SETTINGS_COMFORT_ZONE_TITLE"])
+  -- Couleur d'accent du GUI (dore)
+  local g = Theme.gold or Theme.accent or { 1, 0.82, 0.2 }
+  ht:SetTextColor(g[1], g[2], g[3], 1)
+  local hl = hdr:CreateTexture(nil, "ARTWORK")
+  hl:SetPoint("LEFT", ht, "RIGHT", 40, 0)
+  hl:SetPoint("RIGHT", hdr, "RIGHT", 0, 0)
+  hl:SetColorTexture(g[1], g[2], g[3], 0.5)
+  SW.PixelLine(hl)
+  ctx:ManualGroup(function(y)
+    hdr:ClearAllPoints(); hdr:SetPoint("TOPLEFT", container, "TOPLEFT", hx, -y); hdr:Show()
+  end, 26, { hdr })
+
+  local toggles, totalW, tgap = {}, 0, 50
+  for i, z in ipairs(RENDER_ZONES) do
+    toggles[i] = RenderZoneToggle(container, z, Rebuild)
+    totalW = totalW + toggles[i]:GetWidth() + (i > 1 and tgap or 0)
+  end
+  ctx:ManualGroup(function(y)
+    local x = x0 + math.floor((blockW - totalW) / 2)
+    for _, b in ipairs(toggles) do
+      b:ClearAllPoints(); b:SetPoint("TOPLEFT", container, "TOPLEFT", x, -y); b:Show()
+      x = x + b:GetWidth() + tgap
+    end
+  end, 44, toggles)
+
+  local activeZones = {}
+  for _, z in ipairs(RENDER_ZONES) do
+    if CF and CF.GetZoneEnabled(z.id) then activeZones[#activeZones + 1] = z end
+  end
+
+  -- Une option : case + (si cochee) curseur Base + un curseur par zone cochee
+  local function MakeBlock(t)
+    local cb = SW.CreateCheckbox(container, t[2], t[3], colW, RENDER_CB_H)
     -- Reglage du PC, pas du profil (cf. Modules/Comfort.lua) : lecture/ecriture dediees
     cb:SetChecked(CF and CF.GetToggle(t[1]) or false)
     cb.onChanged = function(val)
       if CF then CF.SetToggle(t[1], val) end
       if CF and CF.GetRange(t[1]) then Rebuild() end
     end
-    return cb
+    local blk = { cb = cb, minis = {} }
+    local r = CF and CF.GetToggle(t[1]) and CF.GetRange(t[1])
+    if r then
+      blk.minis[1] = Build.MiniCVarSlider(container, colW, t[1], r, nil)
+      for _, z in ipairs(activeZones) do
+        blk.minis[#blk.minis + 1] = Build.MiniCVarSlider(container, colW, t[1], r, z)
+      end
+    end
+    blk.h = RENDER_CB_H + #blk.minis * RENDER_ROW_H
+    return blk
   end
-  local function MakeMini(t)
-    if not (CF and CF.GetToggle(t[1])) then return nil end
-    local r = CF.GetRange(t[1])
-    return r and Build.MiniCVarSlider(container, halfW, t[1], r)
+  local function Place(blk, x, y)
+    if not blk then return end
+    blk.cb:ClearAllPoints(); blk.cb:SetPoint("TOPLEFT", container, "TOPLEFT", x, -y); blk.cb:Show()
+    for k, m in ipairs(blk.minis) do
+      m:ClearAllPoints()
+      m:SetPoint("TOPLEFT", container, "TOPLEFT", x, -(y + RENDER_CB_H + (k - 1) * RENDER_ROW_H))
+      m:Show()
+    end
   end
+  local function Widgets(list, blk)
+    if not blk then return end
+    list[#list + 1] = blk.cb
+    for _, m in ipairs(blk.minis) do list[#list + 1] = m end
+  end
+
   local leftCol = {
     { "groundDensity", L["SETTINGS_COMFORT_DENSITY"], L["SETTINGS_COMFORT_DENSITY_TT"] },
     { "groundFade",    L["SETTINGS_COMFORT_FADE"],    L["SETTINGS_COMFORT_FADE_TT"] },
@@ -13651,27 +13837,19 @@ function Build.ComfortRender(container)
   end
   leftCol, rightCol = Keep(leftCol), Keep(rightCol)
   for i = 1, math.max(#leftCol, #rightCol) do
-    local a = leftCol[i] and MakeToggle(leftCol[i])
-    local b = rightCol[i] and MakeToggle(rightCol[i])
-    if a and b then
-      ctx:AddRowCentered(8, a, b)
-    elseif a then
-      ctx:Add(a)
-    else
-      -- Colonne de droite seule : meme x que les widgets de droite des rangees a deux colonnes
-      ctx:Manual(b, halfW + 8)
-    end
-    local ma = leftCol[i] and MakeMini(leftCol[i])
-    local mb = rightCol[i] and MakeMini(rightCol[i])
-    if ma or mb then
-      ctx:ManualGroup(function(y)
-        if ma then ma:ClearAllPoints(); ma:SetPoint("TOPLEFT", container, "TOPLEFT", 0, -y); ma:Show() end
-        if mb then mb:ClearAllPoints(); mb:SetPoint("TOPLEFT", container, "TOPLEFT", halfW + 8, -y); mb:Show() end
-      end, 20, { ma or mb, ma and mb or nil })
-    end
+    local a = leftCol[i] and MakeBlock(leftCol[i])
+    local b = rightCol[i] and MakeBlock(rightCol[i])
+    local list = {}
+    Widgets(list, a); Widgets(list, b)
+    local h = math.max(a and a.h or 0, b and b.h or 0) + 6
+    ctx:ManualGroup(function(y)
+      Place(a, x0, y)
+      Place(b, x1, y)
+    end, h, list)
   end
   ctx:Finalize()
   return ctx.widgets
+end
 end
 
 function Build.ComfortQoL(container)

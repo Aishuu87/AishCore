@@ -1091,18 +1091,27 @@ end
 
 -- ApplySettings : remet à jour dimensions/position/couleurs
 -- Barre d'incantation Blizzard du joueur (Retail : PlayerCastingBarFrame ; Forever : CastingBarFrame).
--- SetUnit(nil) lui retire ses events, elle ne se reaffiche plus (meme methode qu'ElvUI). On ne la rend
--- que si c'est nous qui l'avons coupee, pour ne pas reactiver celle qu'un autre addon a masquee.
+-- Coupee comme oUF : UnregisterAllEvents, l'unite "player" reste en place. Surtout pas SetUnit(nil) : EllesmereUI
+-- (RearmBlizzCastBars) reenregistre ses events a la main, et sans unite Blizzard appelle UnitChannelInfo(nil) a
+-- chaque chargement (erreur Lua). UnregisterAllEvents lui signale au contraire qu'un autre addon a pris la barre.
+-- On ne la rend que si c'est nous qui l'avons coupee, pour ne pas reactiver celle qu'un autre addon a masquee.
 local blizzHidden = false
 local function BlizzCastBar() return _G.PlayerCastingBarFrame or _G.CastingBarFrame end
-local function SetBlizzUnit(f, unit)
-    if f.SetUnit then
-        pcall(f.SetUnit, f, unit, unit and true or nil, unit and false or nil)
-    elseif _G.CastingBarFrame_SetUnit then
-        pcall(_G.CastingBarFrame_SetUnit, f, unit, unit and true or nil, unit and false or nil)
-    elseif not unit then
-        f:UnregisterAllEvents()
-    end
+local BLIZZ_CAST_EVENTS = {
+    "UNIT_SPELLCAST_START", "UNIT_SPELLCAST_CHANNEL_START", "UNIT_SPELLCAST_EMPOWER_START",
+    "UNIT_SPELLCAST_STOP", "UNIT_SPELLCAST_CHANNEL_STOP", "UNIT_SPELLCAST_EMPOWER_STOP",
+    "UNIT_SPELLCAST_DELAYED", "UNIT_SPELLCAST_CHANNEL_UPDATE", "UNIT_SPELLCAST_EMPOWER_UPDATE",
+    "UNIT_SPELLCAST_FAILED", "UNIT_SPELLCAST_INTERRUPTED",
+    "UNIT_SPELLCAST_INTERRUPTIBLE", "UNIT_SPELLCAST_NOT_INTERRUPTIBLE",
+}
+local function SilenceBlizzBar(f)
+    f:UnregisterAllEvents()
+end
+-- Rendue comme oUF : events reposes directement (SetUnit("player") ne ferait rien, l'unite n'a pas change)
+local function RearmBlizzBar(f)
+    local unit = f.unit or "player"
+    for _, e in ipairs(BLIZZ_CAST_EVENTS) do pcall(f.RegisterUnitEvent, f, e, unit) end
+    pcall(f.RegisterEvent, f, "PLAYER_ENTERING_WORLD")
 end
 function CastBar.UpdateBlizzardBar()
     local f = BlizzCastBar()
@@ -1120,11 +1129,11 @@ function CastBar.UpdateBlizzardBar()
         end)
     end
     if hide and not blizzHidden then
-        SetBlizzUnit(f, nil)
+        SilenceBlizzBar(f)
         f:Hide()
         blizzHidden = true
     elseif not hide and blizzHidden then
-        SetBlizzUnit(f, "player")
+        RearmBlizzBar(f)
         blizzHidden = false
     end
 end

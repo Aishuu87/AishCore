@@ -8,6 +8,29 @@ local addonName, ns = ...
 
 ns.PatchNotes = {
   {
+    version = "4.9.2", date = "2026-12-16",
+    lines = {
+      { k = "h", link = { page = "tooltips" }, t = "Tooltips", fr = "Infobulles" },
+      { k = "li", lvl = 1, link = { page = "tooltips" }, t = "When the cursor leaves, a grace delay now prevents quick in/out flickering on units or objects, making the display much more pleasant and easier to read.", fr = "A la sortie du curseur, il y aura un délai de grâce afin d’éviter les clignotements rapides d’entrée/sortie sur des unités ou objets, rendant l’affichage beaucoup plus agréable et la lecture plus fluide." },
+      { k = "li", lvl = 1, link = { page = "tooltips" }, t = "Custom tooltips now show correctly when hovering a party or raid frame.", fr = "Les infobulles personnalisées s’afficheront correctement au passage de la souris sur un cadre de groupe ou de raid." },
+      { k = "li", lvl = 1, link = { page = "tooltips" }, t = "Hero Talents now show their rank and their respective descriptions correctly.", fr = "L’affichage des Talents Héroïques afficheront correctement leur rang et leurs descriptions respectives." },
+      { k = "li", lvl = 1, link = { page = "tooltips" }, t = "Spells no longer show the \"Cast time\" mention when they are Passive or Instant.", fr = "Les sorts n’afficheront plus la mention “Incantation” si ce sont des Passifs ou des sorts Instantanés." },
+      { k = "li", lvl = 1, link = { page = "tooltips" }, t = "Additional information from other addons now shows in dedicated boxes. Reminder: its visibility can be set in Tooltips > Visibility.", fr = "Les informations supplémentaires des autres addons s’afficheront avec des encarts dédiés. Rappel :  La visibilité de ses informations peut être réglée dans la section Infobulles > Visibilité." },
+      { k = "li", lvl = 1, link = { page = "tooltips" }, t = "FIX: When quickly moving over units, the tooltip could sometimes show in the Blizzard format or overlap with AishCore's.", fr = "FIX : En faisant des passages rapides sur les unités, il arrivait parfois que l’infobulle s’affiche au format Blizzard ou se superpose avec ceux d’AishCore" },
+      { k = "h", link = { page = "comfortRender" }, t = "Graphics rendering", fr = "Rendu graphique" },
+      { k = "li", lvl = 1, link = { page = "comfortRender" }, t = "Added 3 new Specific settings options:", fr = "Ajout de 3 nouvelles options de réglages spécifiques :" },
+      { k = "li", lvl = 2, link = { page = "comfortRender" }, t = "Raids: every instance of 10 players and more, battlegrounds included", fr = "Raids : toutes les instances de 10 joueurs et plus, incluant les champs de bataille" },
+      { k = "li", lvl = 2, link = { page = "comfortRender" }, t = "Instances: dungeons, scenarios, delves and PvP arenas", fr = "Instances : comprend les donjons, scénarios, gouffres et arènes PvP" },
+      { k = "li", lvl = 2, link = { page = "comfortRender" }, t = "Capitals: Stormwind, Undercity, Shattrath, Silvermoon, Valdrakken…", fr = "Capitales : Hurlevent, Fossoyeuse, Shattrat, Lune-d’Argent, Valdrakken…" },
+      { k = "li", lvl = 1, link = { page = "comfortRender" }, t = "When a specific setting is checked, a new slider shows under the Base one and only applies in that situation.", fr = "Lorsqu’un réglage spécifique est coché, un nouveau réglage s’affiche en dessous de celui de base et ne s’appliquera que dans cette situation." },
+      { k = "li", lvl = 1, link = { page = "comfortRender" }, t = "Settings now show in 2 centered columns with a fixed width.", fr = "Les réglages s’affichent maintenant sur 2 colonnes centrées avec une largeur fixe." },
+      { k = "li", lvl = 1, link = { page = "comfortRender" }, t = "Added a frames per second counter at the top right of this page.", fr = "Ajout d’un compteur d’images par seconde en haut à droite de cette page." },
+      { k = "li", lvl = 1, link = { page = "comfortRender" }, t = "Under the counter, a reminder shows which situation the player is currently in.", fr = "Sous le compteur, un rappel indique dans quelle situation le joueur se trouve actuellement." },
+      { k = "h", t = "Fixes", fr = "Correctifs" },
+      { k = "li", lvl = 1, link = false, t = "FIX: A harmless Lua error could happen after loading screens.", fr = "FIX : une erreur LUA bénine pouvait arriver après des écrans de chargement" },
+    },
+  },
+  {
     version = "4.9.1", date = "2026-12-15",
     lines = {
       { k = "h", link = { page = "tooltips" }, t = "Tooltips", fr = "Infobulles" },

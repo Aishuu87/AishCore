@@ -12,7 +12,7 @@ local CVAR_TOGGLES = {
   { key = "groundDensity", cvar = "groundEffectDensity",   on = 256, off = 48,  min = 16, max = 256, step = 8 },
   { key = "groundFade",    cvar = "groundEffectFade",      on = 370, off = 70,  min = 0, max = 510, step = 10 },
   { key = "groundDist",    cvar = "groundEffectDist",      on = 500, off = 320, min = 70, max = 500, step = 10 },
-  { key = "sharpen",       cvar = "ResampleAlwaysSharpen", on = 1,   off = 0   },
+  { key = "sharpen",       cvar = "ResampleAlwaysSharpen", on = 1,   off = 0,   min = 0, max = 1, step = 1 },
   -- off = nil : valeur par defaut du jeu, lue a l'application (C_CVar.GetCVarDefault)
   { key = "objFade",       cvar = "lodObjectFadeScale",    on = 200, min = 50, max = 400, step = 10 },
   -- invert : curseur inverse (valeur basse = plus de details, a droite comme les autres)
@@ -23,7 +23,7 @@ local CVAR_TOGGLES = {
   -- Repris de Forever Graphics Enhancer
   { key = "ripple",        cvar = "rippleDetail",          on = 2,   min = 0, max = 2, step = 1 },
   { key = "sunshafts",     cvar = "sunshafts",            on = 2,   min = 0, max = 2, step = 1 },
-  { key = "horizon",       cvar = "horizonStart",          on = 4000, min = 400, max = 8000, step = 100 },
+  { key = "horizon",       cvar = "horizonStart",          on = 4000, min = 400, max = 5000, step = 100 },
   { key = "wmoLod",        cvar = "wmoLodDist",            on = 800, min = 100, max = 1200, step = 50 },
   { key = "shadowSize",    cvar = "shadowTextureSize",     on = 2048, values = { 512, 1024, 2048, 4096 } },
 }
@@ -90,29 +90,145 @@ local function DefaultOff(t)
   return ok and tonumber(v) or nil
 end
 
--- Valeur choisie au curseur (sinon la valeur "on" d'origine)
+-- Valeur choisie au curseur "Base" (sinon la valeur "on" d'origine)
+-- Valeur enregistree ramenee dans les bornes actuelles (ex. horizon plafonne a 5000 apres coup)
+local function Clamp(t, v)
+  if v and t.min and t.max then v = math.max(t.min, math.min(t.max, v)) end
+  return v
+end
+
 local function OnValue(t)
   local v = tonumber(GetDevice()[t.key .. "Val"])
-  return v or t.on
+  return Clamp(t, v or t.on)
+end
+
+-- ── Reglages specifiques par zone ───────────────────────────────────────────
+-- raid : raids (10 joueurs et +) et champs de bataille ; instance : donjons, gouffres, scenarios, arenes ;
+-- city : capitales. Zone cochee (dev.zone_<z>) : chaque option y prend dev[<key>Val_<z>] (defaut : la Base).
+Comfort.ZONES = { "raid", "instance", "city" }
+
+-- uiMapID des capitales (Retail et Forever, sans collision) ; les sous-cartes sont trouvees par leurs parents
+local CAPITALS = {}
+for _, id in ipairs({
+  84, 85, 86, 87, 88, 89, 90, 998, 103, 110, 111,     -- capitales historiques, Shattrath
+  1453, 1454, 1455, 1456, 1457, 1458,                 -- Forever
+  125, 126, 627, 628, 629,                            -- Dalaran (Norfendre, Legion)
+  391, 392, 393, 394, 622, 624,                       -- Pandarie, Ashran
+  1161, 1163, 1164, 1165, 1670, 1671, 1672, 1673,     -- Boralus, Dazar'alor, Oribos
+  2112, 2134, 2339, 2393, 2605,                       -- Valdrakken, Dornogal, Lune-d'argent (Midnight)
+}) do CAPITALS[id] = true end
+
+local function InCapital()
+  local id = C_Map and C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+  for _ = 1, 8 do
+    if not id or id == 0 then return false end
+    if CAPITALS[id] then return true end
+    local info = C_Map.GetMapInfo(id)
+    id = info and info.parentMapID
+  end
+  return false
+end
+
+local function ZoneKind()
+  local inInst, itype = IsInInstance()
+  if inInst then
+    if itype == "raid" or itype == "pvp" then return "raid" end
+    if itype == "party" or itype == "scenario" or itype == "arena" then return "instance" end
+    return nil
+  end
+  return InCapital() and "city" or nil
+end
+Comfort.CurrentZone = ZoneKind
+
+-- Valeur a poser ici : celle de la zone si elle est cochee, sinon la Base
+local function EffectiveValue(t, zone)
+  local dev = GetDevice()
+  if zone and dev["zone_" .. zone] then
+    local v = tonumber(dev[t.key .. "Val_" .. zone])
+    if v then return Clamp(t, v) end
+  end
+  return OnValue(t)
 end
 
 -- Active : pose la valeur choisie. Desactive : ne restaure la valeur Blizzard que si la valeur actuelle
--- est bien la notre, pour ne jamais ecraser un reglage fait ailleurs.
+-- est bien la notre (lastSet : celle posee avant un changement de zone), pour ne jamais ecraser un reglage
+-- fait ailleurs.
+local lastSet = {}
+local lastZone = false   -- type de zone des valeurs posees ("none" hors zone), false = jamais applique
+-- "Qualite graphismes en raid" de Blizzard (RAIDsettingsEnabled 1) : en raid et en champ de bataille, le jeu lit
+-- les doublons RAID<cvar> (RAIDhorizonStart...) a la place des CVars normaux. On y pose la valeur Raids (sinon la
+-- Base) ; la valeur Blizzard d'avant est gardee (<key>RaidPrev) et rendue quand l'option ou ce mode est coupe.
+local function ApplyRaidCVar(dev, t, raidOn)
+  local rc = "RAID" .. t.cvar
+  local rcur = GetCVarNum(rc)
+  if rcur == nil then return end
+  local prevK, setK = t.key .. "RaidPrev", t.key .. "RaidSet"
+  if dev[t.key] and raidOn then
+    local want = EffectiveValue(t, "raid")
+    if dev[prevK] == nil then dev[prevK] = rcur end
+    if rcur ~= want then pcall(C_CVar.SetCVar, rc, want) end
+    dev[setK] = want
+  elseif dev[prevK] ~= nil then
+    if rcur == dev[setK] then pcall(C_CVar.SetCVar, rc, dev[prevK]) end
+    dev[prevK], dev[setK] = nil, nil
+  end
+end
+
 local function ApplyCVars()
   local dev = GetDevice()
+  local zone = ZoneKind()
+  lastZone = zone or "none"
+  local raidOn = GetCVarNum("RAIDsettingsEnabled") == 1
   for _, t in ipairs(CVAR_TOGGLES) do
+    ApplyRaidCVar(dev, t, raidOn)
     local cur = GetCVarNum(t.cvar)
-    local on = OnValue(t)
+    local want = EffectiveValue(t, zone)
     if cur == nil then
       -- CVar absent de ce client : rien
     elseif dev[t.key] then
-      if cur ~= on then pcall(C_CVar.SetCVar, t.cvar, on) end
-    elseif cur == on then
+      if cur ~= want then pcall(C_CVar.SetCVar, t.cvar, want) end
+      lastSet[t.key] = want
+    elseif cur == want or cur == lastSet[t.key] then
       local off = DefaultOff(t)
-      if off ~= nil then pcall(C_CVar.SetCVar, t.cvar, off) end
+      if off ~= nil and cur ~= off then pcall(C_CVar.SetCVar, t.cvar, off) end
+      lastSet[t.key] = nil
     end
   end
 end
+
+-- Changement de zone : on ne repasse que si le type de zone change. Apres un ecran de chargement, la carte du
+-- joueur peut encore etre inconnue : on reverifie un peu plus tard.
+local function CheckZone()
+  if (ZoneKind() or "none") ~= lastZone then ApplyCVars() end
+end
+local zoneEv = CreateFrame("Frame")
+for _, e in ipairs({ "ZONE_CHANGED_NEW_AREA", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "PLAYER_ENTERING_WORLD" }) do
+  zoneEv:RegisterEvent(e)
+end
+-- Un reglage Blizzard (preset, curseur, mode raid) reecrit le CVar d'une option cochee : on repasse juste apres lui.
+-- Option decochee : on laisse faire Blizzard.
+local WATCHED = { raidsettingsenabled = true }
+for _, t in ipairs(CVAR_TOGGLES) do
+  WATCHED[t.cvar:lower()] = t.key
+  WATCHED[("RAID" .. t.cvar):lower()] = t.key
+end
+local reapplyPending = false
+pcall(zoneEv.RegisterEvent, zoneEv, "CVAR_UPDATE")
+zoneEv:SetScript("OnEvent", function(_, event, name)
+  if event == "CVAR_UPDATE" then
+    local w = type(name) == "string" and WATCHED[name:lower()]
+    if not w or reapplyPending then return end
+    if w ~= true and GetDevice()[w] ~= true then return end
+    reapplyPending = true
+    C_Timer.After(0.5, function() reapplyPending = false; ApplyCVars() end)
+    return
+  end
+  CheckZone()
+  if event == "PLAYER_ENTERING_WORLD" or event == "ZONE_CHANGED_NEW_AREA" then
+    C_Timer.After(1, CheckZone)
+    C_Timer.After(3, CheckZone)
+  end
+end)
 
 -- ── Raccourcis ──────────────────────────────────────────────────────────────
 
@@ -595,17 +711,31 @@ function Comfort.Supported(key)
   return t ~= nil and GetCVarNum(t.cvar) ~= nil
 end
 
-function Comfort.GetValue(key)
+-- zone nil : valeur de Base ; sinon valeur de la zone (la Base tant qu'elle n'a pas ete reglee)
+function Comfort.GetValue(key, zone)
   local t = TOGGLE_BY_KEY[key]
-  return t and OnValue(t)
+  if not t then return nil end
+  if zone then
+    local v = tonumber(GetDevice()[key .. "Val_" .. zone])
+    if v then return Clamp(t, v) end
+  end
+  return OnValue(t)
 end
 
-function Comfort.SetValue(key, v)
+function Comfort.SetValue(key, v, zone)
   local t = TOGGLE_BY_KEY[key]
   if not t then return end
-  local dev = GetDevice()
-  dev[key .. "Val"] = v
-  if dev[key] and GetCVarNum(t.cvar) ~= v then pcall(C_CVar.SetCVar, t.cvar, v) end
+  GetDevice()[key .. (zone and ("Val_" .. zone) or "Val")] = v
+  ApplyCVars()
+end
+
+function Comfort.GetZoneEnabled(zone)
+  return GetDevice()["zone_" .. zone] == true
+end
+
+function Comfort.SetZoneEnabled(zone, on)
+  GetDevice()["zone_" .. zone] = on and true or false
+  ApplyCVars()
 end
 
 -- ── Clic droit sur la minimap : menu de pistage ─────────────────────────────
