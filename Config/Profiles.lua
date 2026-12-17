@@ -71,6 +71,7 @@ local function ApplyAllSettings()
   SafeApply(M.UnitBars,                  "UnitBars")
   SafeApply(M.CastBar,                   "CastBar")
   SafeApply(M.TopTargetBar,              "TopTargetBar")
+  SafeApply(M.PlayerAuras,               "PlayerAuras")
   SafeApply(M.Skyriding,                 "Skyriding")
   SafeApply(M.Colors,                    "Colors")
 end

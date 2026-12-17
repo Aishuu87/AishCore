@@ -87,6 +87,7 @@ local function EnsureContainer()
     container:SetSize(64, 64)
     container:SetPoint("CENTER", UIParent, "CENTER", 0, 0)
     container:SetAlpha(0)
+    container:EnableMouse(false)
     pcall(container.SetEnabled, container, true)
     pcall(container.SetUnit, container, "player")
     container:Show()
@@ -131,6 +132,9 @@ local function EnsureSlotForSpell(spellID)
                     auraButton:ClearAllPoints()
                     auraButton:SetPoint("TOPLEFT", c, "TOPLEFT", 0, 0)
                 end)
+                -- Invisible au centre de l'ecran : jamais survolable (sinon tooltip de l'aura sur un point vide)
+                pcall(auraButton.EnableMouse, auraButton, false)
+                pcall(auraButton.SetHitRectInsets, auraButton, 16, 16, 16, 16)   -- zone de survol nulle si Blizzard la reactive
                 nativeButtons.player[spellID] = auraButton
             end,
         })

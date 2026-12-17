@@ -1360,7 +1360,16 @@ function SharedWidgets.CreateDropdown(parent, label, options, width)
         iBg:SetColorTexture(0, 0, 0, 0)
         iTx:SetTextColor(unpack(Theme.textNormal))
       end)
-      item:SetScript("OnClick", function()
+      -- container.onRightClick(value) optionnel : clic droit sur une entree (menu contextuel de la page)
+      if container.onRightClick then item:RegisterForClicks("LeftButtonUp", "RightButtonUp") end
+      item:SetScript("OnClick", function(_, button)
+        if button == "RightButton" then
+          if container.onRightClick then
+            CloseMenu()
+            container.onRightClick(opt.value)
+          end
+          return
+        end
         container:SetValue(opt.value)
         CloseMenu()
         PlaySound(SOUNDKIT.IG_MAINMENU_OPTION_CHECKBOX_ON)

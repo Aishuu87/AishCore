@@ -1584,6 +1584,42 @@ ns.Defaults = {
     },
   },
 
+  -- Auras du joueur (Modules/PlayerAuras.lua) : remplace BuffFrame / DebuffFrame. Coupe par defaut.
+  playerAuras = (function()
+    local F = ns.FONT_FALLBACK
+    local function Group(o)
+      local t = {
+        enabled = true,
+        -- Coin de depart des icones (cf. FlowParams) par rapport au point screenPoint de l'ecran (9 points)
+        screenPoint = "TOPRIGHT", x = -215, y = -12,
+        iconSize = 30, iconSpacing = 4, maxAuras = 12, numRows = 3, rowSpacing = 14, maxTotal = 32,
+        growDirection = "LEFT", growUpward = false,
+        sortMode = "index", reverseSort = false,
+        onlyPlayer = false, hidePermanent = false,
+        showTooltips = true,
+        iconZoom = 0.08,
+        showBorder = true, borderSize = 1, borderColor = { 0, 0, 0, 1 }, dispelColors = true,
+        showSwipe = false, reverseSwipe = false,
+        showDuration = true,
+        -- Visibilite (fondu) propre a la zone
+        fadeEnabled = false, fadeOocAlpha = 0.3, fadeCombatAlpha = 1, fadeHover = true,
+        durationFont = F, durationFontSize = 10, durationColor = { 1, 0.82, 0, 1 },
+        durationAnchor = "TOP", durationRelPoint = "BOTTOM", durationOffX = 0, durationOffY = -2,
+        durationOutlineStyle = "OUTLINE",
+        countFont = F, countFontSize = 11, countOutlineStyle = "OUTLINE", countColor = { 1, 1, 1, 1 },
+        countAnchor = "BOTTOMRIGHT", countRelPoint = "BOTTOMRIGHT", countOffX = -1, countOffY = 1,
+      }
+      for k, v in pairs(o) do t[k] = v end
+      return t
+    end
+    return {
+      enabled = false,
+      hideBlizzard = true,
+      buffs   = Group({ rightClickCancel = true, showEnchants = true }),
+      debuffs = Group({ y = -150, maxAuras = 8, numRows = 1, maxTotal = 8, iconSize = 36 }),
+    }
+  end)(),
+
   -- Module Skyriding (port du WeakAura [SKYRIDING] - FIXE)
   skyriding = {
     enabled              = false,

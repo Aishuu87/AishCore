@@ -29,6 +29,7 @@ ns.ProfileTree = {
     { id = "castBar", label = "SETTINGS_SEC_CAST_BAR", core = { "castBar" }, apply = { "CastBar" } },
     { id = "targetCastBar", label = "SETTINGS_CAT_TARGET_CAST", core = { "targetCastBar" }, apply = { "TargetCastBar" } },
     { id = "focusCastBar", label = "SETTINGS_CAT_FOCUS_CAST", core = { "focusCastBar" }, apply = { "FocusCastBar" } },
+    { id = "playerAuras", label = "SETTINGS_CAT_PLAYER_AURAS", core = { "playerAuras" }, apply = { "PlayerAuras" } },
     { id = "topTargetBar", label = "SETTINGS_CAT_TOP_TARGET", core = { "topTargetBar" }, apply = { "TopTargetBar" }, children = {
         { id = "targetAuras", label = "SETTINGS_CAT_TARGET_AURAS", core = { "targetAuras" }, apply = { "TargetAuras" } },
       } },

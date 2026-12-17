@@ -1203,6 +1203,7 @@ local function GetModKey(dbKey)
     groupNumber                = "GroupNumber",
     topTargetBar               = "TopTargetBar",
     targetAuras                = "TargetAuras",
+    playerAuras                = "PlayerAuras",
     colors                     = "Colors",
     skyriding                  = "Skyriding",
     visibility                 = "Visibility",
@@ -3728,6 +3729,11 @@ end
 -- BUILD : Barres de cast (joueur, cible, focus) : page dans UI/CastBarsPage.lua (hors du chunk principal)
 function Build.CastBars(container)
   if ns.BuildCastBarsPage then ns.BuildCastBarsPage(container, CONTENT_W, NewLayout) end
+end
+
+-- BUILD : Auras du joueur : page dans UI/PlayerAurasPage.lua (hors du chunk principal), logique dans Modules/PlayerAuras.lua
+function Build.PlayerAuras(container)
+  if ns.BuildPlayerAurasPage then ns.BuildPlayerAurasPage(container, CONTENT_W, NewLayout) end
 end
 
 -- BUILD : Tchat : page dans UI/ChatPage.lua (hors du chunk principal), logique dans Modules/Chat.lua
@@ -12256,6 +12262,7 @@ local MODULE_CATEGORIES = {
       ModEntry("castBar",       L["SETTINGS_SEC_CAST_BAR"],    "castBar",       "enabled"),
       ModEntry("targetCastBar", L["SETTINGS_CAT_TARGET_CAST"], "targetCastBar", "enabled"),
       ModEntry("focusCastBar",  L["SETTINGS_CAT_FOCUS_CAST"],  "focusCastBar",  "enabled"),
+      ModEntry("playerAuras",   L["SETTINGS_CAT_PLAYER_AURAS"], "playerAuras",   "enabled", L["PA_ENABLE_TT"]),
       (function()
         local m = ModEntry("topTargetBar", L["SETTINGS_CAT_TOP_TARGET"], "topTargetBar", "enabled")
         m.children = {
@@ -15342,6 +15349,12 @@ local CATEGORIES = {
     build = Build.CastBars,
   },
   {
+    id    = "playerAuras",
+    label = L["SETTINGS_CAT_PLAYER_AURAS"],
+    icon  = "Interface\\Icons\\Spell_Holy_WordFortitude",
+    build = Build.PlayerAuras,
+  },
+  {
     id    = "skyriding",
     label = L["SETTINGS_CAT_SKYRIDING"],
     icon  = "Interface\\Icons\\ability_mount_drake_twilight",
@@ -15573,7 +15586,7 @@ ns.PruneUnavailable(CATEGORIES)
 local SIDEBAR_GROUPS = {
   { label = L["SETTINGS_GROUP_GLOBAL"],      ids = { "profiles", "modulesOverview", "colors", "patchNotes", "heroicSupport" } },
   -- Interface : les gros elements de l'ecran hors HUD / combat (tchat, cadres d'unites, ecrans AFK et taxi)
-  { label = L["SETTINGS_GROUP_INTERFACE"],   ids = { "chat", "tooltips", "unitBars", "castBars", "afkMode", "taxiMode" } },
+  { label = L["SETTINGS_GROUP_INTERFACE"],   ids = { "chat", "tooltips", "unitBars", "castBars", "playerAuras", "afkMode", "taxiMode" } },
   { label = L["SETTINGS_GROUP_COMBAT"],      ids = { "actionBars", "resourceCircle", "priorityBar", "rotationHelper", "cdmAppearance", "cdmLayout" } },
   { label = L["SETTINGS_GROUP_WORLD"],       ids = { "outOfCombat", "wellFed", "campfire", "fishing", "stealthMode", "xpBar", "extraBars", "skyriding", "characterArmory" } },
   { label = L["SETTINGS_GROUP_AURAS_PROCS"], ids = { "aurasTracked", "aurasIconlist", "aurasFreebars", "aurasIcons", "aurasCirclebars", "aurasTotems", "aurasMissingBuffs", "movementBuffs" } },

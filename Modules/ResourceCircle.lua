@@ -3747,9 +3747,35 @@ local function AltCombatBlocks()
   return (pb and pb.tooltipAltCombatOnly) or (adb and adb.tooltipAltCombatOnly) or false
 end
 
+-- Survol d'un bouton qui ne devrait pas l'etre (cache t.mouse perime, Blizzard qui reactive la souris, tick du
+-- cercle arrete : t.alive() faux) : souris coupee et tooltip masque aussitot.
+local function GuardAuraBtn(t)
+  local btn = t.btn
+  if btn._aishGuard then return end
+  btn._aishGuard = true
+  pcall(btn.HookScript, btn, "OnEnter", function(self)
+    local c = t.c
+    local ok = t.mouse and not (t.alive and not t.alive())
+    if ok and c then
+      local okA, a = pcall(c.GetEffectiveAlpha, c)
+      if okA and not (issecretvalue and issecretvalue(a)) and (a or 0) <= 0 then ok = false end
+    end
+    if ok then return end
+    t.mouse = nil
+    ns.SetAuraBtnMouse(t, false)
+  end)
+end
+
 function ns.SetAuraBtnMouse(t, on)
   if on and AltCombatBlocks() then on = false end
-  if not (t and t.btn) or t.mouse == on then return end
+  if on and t and t.alive and not t.alive() then on = false end
+  if not (t and t.btn) then return end
+  GuardAuraBtn(t)
+  if t.mouse == on then
+    -- Cache confirme par l'etat reel : Blizzard peut reactiver la souris du bouton natif
+    local okM, cur = pcall(t.btn.IsMouseEnabled, t.btn)
+    if not okM or (issecretvalue and issecretvalue(cur)) or (cur and true or false) == on then return end
+  end
   if pcall(t.btn.EnableMouse, t.btn, on) then t.mouse = on end
   if not on then
     -- IsOwned peut etre secret : proprietaire compare aussi (sinon tooltip fige qui suit le curseur)
@@ -3762,7 +3788,9 @@ function mw.CreateLayer(kind, i)
   local S = 32
   local ok, c = pcall(CreateFrame, "AuraContainer", nil, UIParent, "CustomAuraContainerTemplate")
   if not ok or not c then mw.nativeErr = "CreateFrame: " .. tostring(c); return false end
-  local n = { c = c }
+  -- alive : survol permis tant que le tick du cercle tourne (cercle masque, module coupe ou autre ressource
+  -- secondaire : SyncNative n'est plus appele, la souris resterait active sur un conteneur invisible)
+  local n = { c = c, alive = function() return mw.syncAt and (GetTime() - mw.syncAt) < 1 end }
   mw.layers[kind][i] = n
   c:SetSize(S, S)
   c:SetFrameStrata(bar:GetFrameStrata())
@@ -3836,6 +3864,7 @@ function mw.SyncNative(visible)
   local c = mw.Cfg()
   local a = 0
   if visible and bar and bar:IsVisible() then a = bar:GetEffectiveAlpha() or 1 end
+  mw.syncAt = (a > 0) and GetTime() or nil
   local strata, baseLevel = bar:GetFrameStrata(), bar:GetFrameLevel()
   local styleSig
   if not InCombatLockdown() then

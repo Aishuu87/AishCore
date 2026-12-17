@@ -2,7 +2,7 @@
 ## Title: AishCore
 ## Notes: Custom UI overlay - resource & health circles, spell effects, auras & procs
 ## Author: Aishuu
-## Version: 4.9.2
+## Version: 4.9.3
 ## IconTexture: Interface\AddOns\AishCore\Media\logo_icon
 ## X-Curse-Project-ID: 1689788
 ## SavedVariables: AishaddonDB AishUIAuraDB
@@ -75,6 +75,7 @@ Modules\CastBar.lua
 Modules\TargetCastBar.lua
 Modules\TopTargetBar.lua
 Modules\TargetAuras.lua
+Modules\PlayerAuras.lua
 Modules\Colors.lua
 Modules\Skyriding.lua
 Modules\Visibility.lua
@@ -162,6 +163,7 @@ UI\ExtraBarsPage.lua
 UI\UnitBarsPage.lua
 UI\ActionBarsPage.lua
 UI\CastBarsPage.lua
+UI\PlayerAurasPage.lua
 UI\ChatPage.lua
 UI\TooltipsPage.lua
 UI\TooltipDesigner.lua

@@ -8,6 +8,19 @@ local addonName, ns = ...
 
 ns.PatchNotes = {
   {
+    version = "4.9.3", date = "2026-12-17",
+    lines = {
+      { k = "h", link = { page = "playerAuras" }, t = "Player Auras", fr = "Auras du joueur" },
+      { k = "li", lvl = 1, link = { page = "playerAuras" }, t = "Added a new aura management module (Buffs and Debuffs) in the Interface section.", fr = "Ajout d’un nouveau module de gestion des auras (Buffs et Debuffs) dans la section Interface" },
+      { k = "li", lvl = 1, link = { page = "playerAuras" }, t = "It lets you:", fr = "Celui-ci permet de :" },
+      { k = "li", lvl = 2, link = { page = "playerAuras" }, t = "Adjust the display of the buff and debuff zones", fr = "Régler l’affichage des zones de buffs et de débuffs" },
+      { k = "li", lvl = 2, link = { page = "playerAuras" }, t = "Add a fade on mouseover, or use a different opacity in and out of combat", fr = "Ajouter un fondu au survol de la souris, ou d’avoir une opacité différente en combat et hors combat" },
+      { k = "li", lvl = 2, link = { page = "playerAuras" }, t = "Add custom buff bars for certain types of buffs (defensives, externals…) or filter by duration (e.g. only buffs under 30 seconds…)", fr = "Ajouter des barres de buffs personnalisées pour certains types de buffs (défensifs, externes….) ou de filtrer par durée (ex: seulement les buffs de moins de 30 secondes…)" },
+      { k = "h", t = "Fixes", fr = "Correctifs" },
+      { k = "li", lvl = 1, link = false, t = "[Forever] FIX: The ghost Maelstrom Weapon tooltip no longer shows in the middle of the screen.", fr = "[Forever] FIX : L’infobulle fantôme des Armes de Maelstrom ne s’affichera plus au milieu de l’écran." },
+    },
+  },
+  {
     version = "4.9.2", date = "2026-12-16",
     lines = {
       { k = "h", link = { page = "tooltips" }, t = "Tooltips", fr = "Infobulles" },
@@ -1066,9 +1079,9 @@ ns.PatchNoteLinks = {
 ns.NewByVersion = {
   {
     version = "4.9",
-    categories = { tooltips = true, chat = true },
+    categories = { tooltips = true, chat = true, playerAuras = true },
     containers = { actionBars = true },
-    headers = { "SETTINGS_CAT_TOOLTIPS", "SETTINGS_CAT_CHAT", "CHAT_SEC_EDITBOX", "CHAT_SEC_HISTORY", "ACTIONBARS_SEC_PAGING" },
+    headers = { "SETTINGS_CAT_TOOLTIPS", "SETTINGS_CAT_CHAT", "SETTINGS_CAT_PLAYER_AURAS", "CHAT_SEC_EDITBOX", "CHAT_SEC_HISTORY", "ACTIONBARS_SEC_PAGING" },
   },
   {
     version = "4.8",

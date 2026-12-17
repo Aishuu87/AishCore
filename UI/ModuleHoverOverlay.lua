@@ -67,6 +67,11 @@ local STATIC_ENTRIES = {
       local _, debuffRow = TA.GetHoverRows()
       return debuffRow
     end },
+  -- Auras du joueur : une entree par zone, onGo y selectionne la zone survolee
+  { category = "playerAuras", mod = "playerAuras", name = "PA_BUFFS",
+    onGo = function() ns._playerAurasSelected = "buffs" end, getFrame = function() return G("AishCorePlayerBuffs") end },
+  { category = "playerAuras", mod = "playerAuras", name = "PA_DEBUFFS",
+    onGo = function() ns._playerAurasSelected = "debuffs" end, getFrame = function() return G("AishCorePlayerDebuffs") end },
   -- Buffs manquants : icone d'alerte (cadre global du module Auras)
   { category = "aurasMissingBuffs", name = "AURASDATA_SEC_MISSINGBUFFS_LABEL", getFrame = function()
       -- Cree et place l'alerte meme sans buff manquant, pour avoir son cadre de reperage
@@ -94,6 +99,28 @@ for _, e in ipairs(STATIC_ENTRIES) do
     local sel = e.taGroup
     e.onGo = function() ns._unitBarsSelected = sel end
   end
+end
+
+-- Auras du joueur : barres custom (Modules/PlayerAuras.lua), une entree par emplacement, nom de la barre au survol
+for i = 1, 10 do
+  STATIC_ENTRIES[#STATIC_ENTRIES + 1] = {
+    category = "playerAuras", mod = "playerAuras",
+    nameFn = function()
+      local PA = ns.Modules and ns.Modules.PlayerAuras
+      local id = PA and PA.CustomIdAt(i)
+      return id and PA.BarName(id) or ""
+    end,
+    onGo = function()
+      local PA = ns.Modules and ns.Modules.PlayerAuras
+      local id = PA and PA.CustomIdAt(i)
+      if id then ns._playerAurasSelected = id end
+    end,
+    getFrame = function()
+      local PA = ns.Modules and ns.Modules.PlayerAuras
+      local id = PA and PA.CustomIdAt(i)
+      return id and PA.GetRow(id) or nil
+    end,
+  }
 end
 
 -- Buffs de deplacement : cadre d'une rangee, present meme sans buff actif
@@ -274,6 +301,7 @@ end
 -- Nom affiche d'une entree : son nom propre, sinon celui de sa section, sinon celui de sa page.
 local function EntryName(e)
   if not e then return "" end
+  if e.nameFn then return e.nameFn() end
   local key = e.name or e.section
   if key and L[key] then return L[key] end
   return (ns.SettingsCategoryLabel and ns.SettingsCategoryLabel(e.category)) or e.category or ""
@@ -296,6 +324,7 @@ local function GoToSettings()
   if hoveredCategory == "extraBars" and ns.ExtraBarsPageRefresh then ns.ExtraBarsPageRefresh() end
   if hoveredCategory == "unitBars" and ns.UnitBarsPageRefresh then ns.UnitBarsPageRefresh() end
   if hoveredCategory == "castBars" and ns.CastBarsPageRefresh then ns.CastBarsPageRefresh() end
+  if hoveredCategory == "playerAuras" and ns.PlayerAurasPageRefresh then ns.PlayerAurasPageRefresh() end
   if hoveredCategory == "actionBars" and ns.ActionBarsPageRefresh then ns.ActionBarsPageRefresh() end
   if hoveredCategory == "outOfCombat" and ns.OOCPageRefresh then ns.OOCPageRefresh() end
 end

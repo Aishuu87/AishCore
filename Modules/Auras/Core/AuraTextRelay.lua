@@ -56,6 +56,7 @@ function ns.EnsureAuraTextOverlay(unit, spellID)
                 pcall(function()
                     if button.Icon then button.Icon:SetAlpha(0) end
                     if button.SetSize then button:SetSize(1, 1) end
+                    button:EnableMouse(false)   -- relais invisible : jamais de tooltip au survol
                     local stackFS = button:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
                     if button.SetApplicationCount then
                         pcall(button.SetApplicationCount, button, stackFS)
