@@ -510,16 +510,28 @@ end
 -- Peint un etat (survol, clic, coche) : forme du bouton, couleur unie, sur la zone de l'icone
 -- Attaque auto : bouton coche (voile checkedColor) pendant que Blizzard fait clignoter le rouge par-dessus.
 -- Le voile est masque tant que le bouton clignote, le rouge suffit.
+-- SetAlpha et l'alpha de SetVertexColor sont une seule et meme valeur : un SetAlpha(1) (Blizzard le fait sur les sorts
+-- de familier actifs) rendait le voile opaque, l'icone devenait toute blanche. La couleur reglee est donc reposee
+-- apres chaque SetAlpha.
+local statePaint = setmetatable({}, { __mode = "k" })   -- [texture] = { r, g, b, a, btn = bouton (voile coche) }
+local function ApplyState(t)
+  local c = statePaint[t]
+  if not c then return end
+  local f = c.btn and c.btn.flashing
+  t:SetVertexColor(c[1], c[2], c[3], (f == 1 or f == true) and 0 or c[4])
+end
 local function FlashChecked(b)
   local t = b.GetCheckedTexture and b:GetCheckedTexture()
-  if t then t:SetAlpha((b.flashing == 1 or b.flashing == true) and 0 or 1) end
+  if t then ApplyState(t) end
 end
 
-local function Paint(t, file, icon, c, o)
+local function Paint(t, file, icon, c, o, btn)
   if not t then return end
+  if not statePaint[t] then hooksecurefunc(t, "SetAlpha", ApplyState) end
+  statePaint[t] = { c[1], c[2], c[3], c[4] or 1, btn = btn }
   t:SetTexture(file or WHITE)
   SetOrient(t, o or ORIENT[1])
-  t:SetVertexColor(c[1], c[2], c[3], c[4] or 1)
+  ApplyState(t)
   t:ClearAllPoints()
   t:SetAllPoints(icon)
 end
@@ -657,7 +669,7 @@ function AB.StyleButton(b, key, w, h)
   local ref = icon or b
   Paint(b.GetHighlightTexture and b:GetHighlightTexture(), shape.file, ref, get("hoverColor") or { 1, 1, 1, 0.25 }, o)
   Paint(b.GetPushedTexture and b:GetPushedTexture(), shape.file, ref, get("pushedColor") or { 1, 0.82, 0, 0.35 }, o)
-  if b.GetCheckedTexture then Paint(b:GetCheckedTexture(), shape.file, ref, get("checkedColor") or { 1, 1, 1, 0.35 }, o) end
+  if b.GetCheckedTexture then Paint(b:GetCheckedTexture(), shape.file, ref, get("checkedColor") or { 1, 1, 1, 0.35 }, o, b) end
   StyleText(s, P.hotkey, "hkRing", get, "hk", w, key)
   StyleText(s, P.count, "ctRing", get, "ct", w, key)
   StyleText(s, P.name, "nmRing", get, "nm", w, key)
@@ -752,7 +764,9 @@ local function QueueLayout(light)
   if pendingLayout then return end
   pendingLayout = true
   C_Timer.After(0, function()
-    if InCombatLockdown() then pendingFull = true; return end   -- rattrape au PLAYER_REGEN_ENABLED
+    -- Rattrape au PLAYER_REGEN_ENABLED, sans passer en demande complete : Blizzard rappelle UpdateShownButtons pendant
+    -- le combat, toutes les barres etaient rehabillees a chaque sortie (freeze a chaque mob tue)
+    if InCombatLockdown() then return end
     pendingLayout = false
     local full = pendingFull
     pendingFull = false
@@ -963,7 +977,7 @@ end
 
 local function ApplyVisibility(key, combat)
   local f = frames[key]
-  if not f or InCombatLockdown() then pendingLayout = true; return end
+  if not f or InCombatLockdown() then return end   -- reapplique a toutes les barres au PLAYER_REGEN_ENABLED
   UnregisterStateDriver(f, "visibility")
   local def = BAR_BY[key]
   if not AB.IsEnabled() or BV(key, "enabled") == false then
@@ -987,7 +1001,11 @@ end
 local function LayoutBar(key, light)
   local f, list = frames[key], buttons[key]
   if not (f and list) then return end
-  if InCombatLockdown() then pendingLayout = true; return end
+  if InCombatLockdown() then
+    pendingLayout = true
+    if not light then pendingFull = true end
+    return
+  end
   local def = BAR_BY[key]
   if def.kind == "totem" then return AB.LayoutTotem(key, f, light) end
   local n = AB.Count(key)
@@ -1063,8 +1081,13 @@ function AB.OwnsTotemBar() return adopted and frames.totem ~= nil end
 
 LayoutAll = function(light)
   if not adopted then return end
-  if InCombatLockdown() then pendingLayout = true; return end
+  if InCombatLockdown() then
+    pendingLayout = true
+    if not light then pendingFull = true end
+    return
+  end
   pendingLayout = false
+  if not light then pendingFull = false end
   for _, def in ipairs(AB.BARS) do LayoutBar(def.key, light) end
   if AB.ApplyPagingBinds then AB.ApplyPagingBinds() end
   if AB.UpdateMovers then AB.UpdateMovers() end
@@ -1788,7 +1811,7 @@ end
 
 function AB.SetLocked(locked)
   AB.DB().locked = locked and true or false
-  if InCombatLockdown() then pendingLayout = true; return end
+  if InCombatLockdown() then pendingLayout, pendingFull = true, true; return end
   LayoutAll()
 end
 
@@ -1797,7 +1820,7 @@ function AB.SetGuiForce(on)
   on = on and true or false
   if state.guiForce == on then return end
   state.guiForce = on
-  if adopted and not InCombatLockdown() then LayoutAll() else pendingLayout = true end
+  if adopted and not InCombatLockdown() then LayoutAll() else pendingLayout, pendingFull = true, true end
 end
 
 -- Mode raccourcis de Blizzard (Quick Keybind) : fonctionne tel quel, les boutons sont ceux de Blizzard
@@ -2003,7 +2026,7 @@ function AB.ApplySettings()
     return
   end
   if InCombatLockdown() then
-    pendingLayout = true   -- mise en page et habillage a la sortie de combat
+    pendingLayout, pendingFull = true, true   -- mise en page et habillage a la sortie de combat
     return
   end
   LayoutAll()
@@ -2020,7 +2043,9 @@ ev:SetScript("OnEvent", function(_, event)
     if not adopted then AB.Adopt() else QueueLayout() end
   elseif event == "PLAYER_REGEN_ENABLED" then
     if pendingAdopt then AB.Adopt() end
-    if pendingLayout then LayoutAll() elseif adopted then for key in pairs(frames) do ApplyVisibility(key) end end
+    local full = pendingLayout and pendingFull
+    if pendingLayout then LayoutAll(not full) end
+    if adopted and not full then for key in pairs(frames) do ApplyVisibility(key) end end
     if pendingBinds then AB.ApplyPagingBinds() end
   elseif event == "PLAYER_REGEN_DISABLED" then
     for _, m in pairs(movers) do m:StopMovingOrSizing(); m:SetScript("OnUpdate", nil) end

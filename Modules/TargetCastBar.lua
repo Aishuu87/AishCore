@@ -202,14 +202,7 @@ local function LayoutIcon()
     local cfg = Cfg()
     local ox, oy = cfg.iconOffX or 0, cfg.iconOffY or 0
     ns.StyleCastIcon(frame.icon, frame.iconBorder, cfg)
-    frame.icon:ClearAllPoints()
-    if cfg.iconAnchor == "RIGHT" then
-        frame.icon:SetPoint("LEFT", frame.bgTex, "RIGHT", 4 + ox, oy)
-    elseif cfg.iconAnchor == "CENTER" then
-        frame.icon:SetPoint("CENTER", frame.bgTex, "CENTER", ox, oy)
-    else
-        frame.icon:SetPoint("RIGHT", frame.bgTex, "LEFT", -4 + ox, oy)
-    end
+    ns.AnchorCastIcon(frame.icon, frame.iconBorder, frame.bgTex, cfg.iconAnchor, ox, oy, cfg)
 end
 
 local function UpdateIcon()

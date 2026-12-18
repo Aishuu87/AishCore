@@ -8,6 +8,18 @@ local addonName, ns = ...
 
 ns.PatchNotes = {
   {
+    version = "4.9.4", date = "2026-12-18",
+    lines = {
+      { k = "h", link = { page = "tooltips" }, t = "Tooltips", fr = "Infobulles" },
+      { k = "li", lvl = 1, link = { page = "tooltips" }, t = "Location now shows correctly in unit tooltips, and can be set up separately.", fr = "La localisation s’affiche maintenant correctement sur les infobulles d’unités, et peut être réglée séparément." },
+      { k = "h", link = { page = "actionBars" }, t = "Action Bars", fr = "Barres d’action" },
+      { k = "li", lvl = 1, link = { page = "actionBars" }, t = "FIX: Some activated spells or items stayed completely white while active.", fr = "FIX : Certains sorts ou objets activés restaient entièrement blanc pendant leur activation" },
+      { k = "h", t = "Fixes", fr = "Correctifs" },
+      { k = "li", lvl = 1, link = { page = "castBars" }, t = "FIX: Lua errors when adding a border around the cast bar icon.", fr = "FIX : Erreurs LUA lors de l’ajout de contours autour de l’icone de la barre de cast." },
+      { k = "li", lvl = 1, link = false, t = "FIX: Optimized leaving combat and reduced potential slowdowns.", fr = "FIX : Optimisation en sortie de combat et réduction de potentiels ralentissements." },
+    },
+  },
+  {
     version = "4.9.3", date = "2026-12-17",
     lines = {
       { k = "h", link = { page = "playerAuras" }, t = "Player Auras", fr = "Auras du joueur" },

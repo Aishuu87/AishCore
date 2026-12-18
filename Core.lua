@@ -1317,12 +1317,30 @@ function ns.StyleCastIcon(icon, border, cfg)
     if not cfg.iconBorder then border:Hide(); return end
     local size = cfg.iconBorderSize or 1
     local c = cfg.iconBorderColor or { 0, 0, 0, 1 }
-    border:ClearAllPoints()
-    border:SetPoint("TOPLEFT", icon, "TOPLEFT", -size, size)
-    border:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", size, -size)
+    -- Taille explicite, jamais de point sur l'icone : sa texture peut etre secrete (sort de la cible),
+    -- son rect le devient et le calcul du Backdrop plante. Placement : ns.AnchorCastIcon.
+    border:SetSize(w + 2 * size, h + 2 * size)
     border:SetBackdrop({ edgeFile = ns.ResolveBorderTex(cfg.iconBorderTexture), edgeSize = size })
     border:SetBackdropBorderColor(c[1], c[2], c[3], c[4] or 1)
     border:SetShown(icon:IsShown())
+end
+
+-- Place l'icone et son contour a gauche, au milieu ou a droite de la barre (ecart de 4 px hors de la barre).
+-- Les deux sont ancres a la barre, independamment l'un de l'autre (cf. StyleCastIcon).
+function ns.AnchorCastIcon(icon, border, bar, anchor, ox, oy, cfg)
+    local size = cfg.iconBorderSize or 1
+    local point, rel, x, pad = "RIGHT", "LEFT", -4 + ox, size
+    if anchor == "RIGHT" then
+        point, rel, x, pad = "LEFT", "RIGHT", 4 + ox, -size
+    elseif anchor == "CENTER" then
+        point, rel, x, pad = "CENTER", "CENTER", ox, 0
+    end
+    icon:ClearAllPoints()
+    icon:SetPoint(point, bar, rel, x, oy)
+    if border then
+        border:ClearAllPoints()
+        border:SetPoint(point, bar, rel, x + pad, oy)
+    end
 end
 
 -- Contour visible seulement avec l'icone (a rappeler apres chaque Show / Hide de l'icone)

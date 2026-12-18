@@ -4205,9 +4205,13 @@ function PriorityBar.Init()
 
   -- Rebuild differe et unique des caches (cf. fin du handler ci-dessous)
   local _cacheRebuildQueued = false
+  -- Barres ou talents changes depuis le dernier rebuild : la sortie de combat ne reconstruit les caches que dans ce cas
+  -- (le rebuild systematique, en double, participait au freeze a chaque mob tue)
+  local _cacheDirty = true
   local function FlushCacheRebuild()
     _cacheRebuildQueued = false
-    if InCombatLockdown() then return end
+    if InCombatLockdown() then _cacheDirty = true; return end
+    _cacheDirty = false
     RebuildSpellButtonCache()
     RebuildChargeCache()
     RebuildCooldownCache()
@@ -4471,6 +4475,7 @@ function PriorityBar.Init()
     -- Tous les autres events : jamais traiter en combat
     if InCombatLockdown() then
       Debug("EVENT " .. event .. " SKIPPED (InCombat)")
+      _cacheDirty = true   -- rattrape a la sortie
       return
     end
 
@@ -4481,12 +4486,7 @@ function PriorityBar.Init()
       -- Synchroniser les CD et charges depuis l'API (hors combat = clean)
       SyncCooldownsOOC()
       SyncChargesOOC()
-      -- Reconstruire le cache bouton après chaque combat (couvre les upgrades talent sans ACTIONBAR_SLOT_CHANGED)
-      C_Timer.After(0, function()
-        if not InCombatLockdown() then
-          RebuildSpellButtonCache()
-        end
-      end)
+      if not (_cacheDirty or _actionBarCacheStale) then return end
     end
 
     -- Regroupe la rafale : un changement de forme / de furtivite emet un ACTIONBAR_SLOT_CHANGED par
@@ -4548,6 +4548,8 @@ function PriorityBar.Init()
       return
     end
     if event ~= "ACTIVE_TALENT_GROUP_CHANGED" then
+      -- Talent ou rang change sans ACTIONBAR_SLOT_CHANGED : caches refaits a la prochaine sortie de combat
+      if not InCombatLockdown() then _cacheDirty = true end
       if event == "PLAYER_ENTERING_WORLD" then C_Timer.After(3.0, ScheduleLearnedRebuild) end
       ScheduleLearnedRebuild()
       return

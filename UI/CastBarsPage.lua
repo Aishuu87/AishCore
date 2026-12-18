@@ -364,15 +364,7 @@ function ns.BuildCastBarsPage(container, W, NewLayout)
     end
     -- Icone (masquee : esquissee a 20 %)
     ns.StyleCastIcon(pvIcon, pvIconBorder, cfgView)
-    pvIcon:ClearAllPoints()
-    local ox, oy, anchor = Get("iconOffX") or 0, Get("iconOffY") or 0, Get("iconAnchor")
-    if anchor == "RIGHT" then
-      pvIcon:SetPoint("LEFT", pf, "RIGHT", 4 + ox, oy)
-    elseif anchor == "CENTER" then
-      pvIcon:SetPoint("CENTER", pf, "CENTER", ox, oy)
-    else
-      pvIcon:SetPoint("RIGHT", pf, "LEFT", -4 + ox, oy)
-    end
+    ns.AnchorCastIcon(pvIcon, pvIconBorder, pf, Get("iconAnchor"), Get("iconOffX") or 0, Get("iconOffY") or 0, cfgView)
     pvIcon:Show()
     pvIcon:SetAlpha(Get("showIcon") == false and 0.2 or 1)
     pvIconBorder:SetShown(Get("iconBorder") and true or false)

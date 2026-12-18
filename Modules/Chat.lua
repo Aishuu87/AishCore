@@ -1790,7 +1790,7 @@ Chat.TAB_ICONS = TAB_ICONS
 
 local function Initials(label)
   if type(label) ~= "string" or Secret(label) then return nil end
-  label = label:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", "")
+  label = label:gsub("|c%x%x%x%x%x%x%x%x", ""):gsub("|r", ""):gsub("|T.-|t", ""):gsub("|A.-|a", "")
   if label:find("|K", 1, true) then return nil end   -- nom Battle.net (jeton protege)
   local out, n = {}, 0
   for ch in label:gmatch("[%z\1-\127\194-\244][\128-\191]*") do
@@ -1804,6 +1804,7 @@ local function Initials(label)
   return table.concat(out)
 end
 Chat.Initials = Initials
+Chat._lastIni = setmetatable({}, { __mode = "k" })   -- [cf] = dernieres initiales lisibles (onglet de whisper)
 
 -- Chuchotement Battle.net : nom de l'onglet = jeton protege (|K...|k) ; initiales tirees du BattleTag du contact
 local function BNInitials(cf)
@@ -2173,7 +2174,15 @@ local function UpdateVBar(c, sel, show, elapsed)
           local ini
           if kind == "bn" then ini = BNInitials(cf)
           elseif kind == "whisper" or kind == "custom" then ini = Initials(label) end
+          -- Nom de l'onglet illisible (secret en instance, vide a la creation) : nom du contact (lecture seule),
+          -- sinon dernieres initiales connues plutot que la bulle
+          if not ini and kind == "whisper" then
+            local tgt = cf.chatTarget
+            if type(tgt) == "string" and not Secret(tgt) then ini = Initials((tgt:gsub("%-.*$", ""))) end
+          end
+          if not ini and (kind == "whisper" or kind == "bn") then ini = Chat._lastIni[cf] end
           if ini then
+            Chat._lastIni[cf] = ini
             b.icon:Hide(); b.ini:SetText(ini); b.ini:Show()
           else
             b.icon:SetTexture(TAB_ICONS[kind] or TAB_ICONS.whisper); b.icon:Show(); b.ini:Hide()

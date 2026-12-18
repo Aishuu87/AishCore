@@ -1641,6 +1641,43 @@ end
 -- "Familier de X", "Gardien de X"... (proprietaire d'un familier / serviteur)
 local OWNER_PATS = { "UNITNAME_TITLE_PET", "UNITNAME_TITLE_MINION", "UNITNAME_TITLE_GUARDIAN", "UNITNAME_TITLE_CHARM",
   "UNITNAME_TITLE_COMPANION", "UNITNAME_TITLE_CREATION", "UNITNAME_TITLE_SQUIRE" }
+-- Joueur ou non : un membre du groupe eloigne peut ne plus etre reconnu par UnitIsPlayer, son GUID oui. nil = inconnu
+function TP.IsPlayerUnit(unit)
+  local ip = UnitIsPlayer(unit)
+  if not Sec(ip) and ip then return true end
+  local g = UnitGUID(unit)
+  if type(g) == "string" and not Sec(g) then return g:find("^Player%-") ~= nil end
+  if Sec(ip) then return nil end
+  return false
+end
+
+-- Localisation d'un membre du groupe : liste du groupe (nom de zone), sinon carte de l'unite.
+-- Renvoie membre du groupe (oui / non), zone, nom de carte
+function TP.GroupLocation(unit)
+  local function In(fn)
+    local ok, v = pcall(fn, unit)
+    return ok and not Sec(v) and v and true or false
+  end
+  if not (In(UnitInParty) or In(UnitInRaid)) then return false end
+  local function Text(v) if type(v) == "string" and not Sec(v) and v ~= "" and v ~= PLAYER_OFFLINE then return v end end
+  local zone, map
+  local full = Text(GetUnitName and GetUnitName(unit, true))
+  if full and GetRaidRosterInfo then
+    for i = 1, GetNumGroupMembers() do
+      local ok, name, _, _, _, _, _, z = pcall(GetRaidRosterInfo, i)
+      if ok and Text(name) == full then zone = Text(z); break end
+    end
+  end
+  if C_Map and C_Map.GetBestMapForUnit then
+    local ok, id = pcall(C_Map.GetBestMapForUnit, unit)
+    if ok and type(id) == "number" and not Sec(id) then
+      local okI, info = pcall(C_Map.GetMapInfo, id)
+      if okI and type(info) == "table" then map = Text(info.name) end
+    end
+  end
+  return true, zone, map
+end
+
 local function ClassifyUnit(x, st, hasData)
   local pl, ty = x.pl, x.ty
   if st.first then st.first = false; return "name" end
@@ -1664,12 +1701,18 @@ local function ClassifyUnit(x, st, hasData)
     local g = pl:gsub("%s*%[.-%]$", ""):gsub("^<(.*)>$", "%1")
     if g == st.gName or g:sub(1, #st.gName + 1) == st.gName .. "-" then st.gName = nil; return "guild" end
   end
+  if st.grouped and (pl == st.zone or pl == st.map) then return "location" end
   if not st.level and type(LEVEL) == "string" and pl:lower():find(LEVEL:lower(), 1, true) then
     st.level = true
     return "level"
   end
   if not st.level and pl:match("^<.+>$") then return "guild" end
   if Sets().faction[pl] then return "faction" end
+  -- Membre du groupe eloigne : sans guilde connue, le jeu ecrit sa zone a la place de la guilde (2e ligne, sans type)
+  if st.grouped and not st.hasGuild and st.i == 2 and not st.level and pl ~= PLAYER_OFFLINE and TP.SECRET[x.l] == nil
+     and (ty == nil or ty == true or IsLT(ty, "None")) then
+    return "location"
+  end
   -- Classic / Forever (lignes sans type) : titre de quete jaune apres la ligne de niveau, objectifs dessous
   -- ("Geoseigneur du crepuscule : 5/10", "- ...")
   if (ty == nil or ty == true or IsLT(ty, "None")) and st.i > 2 and not x.r then
@@ -1731,8 +1774,7 @@ local function SplitLevel(unit, ln)
   local s = ln.l
   if not unit or type(s) ~= "string" or Sec(s) then return { ln } end
   local plain = Plain(s)
-  local isPlayer = UnitIsPlayer(unit)
-  isPlayer = not Sec(isPlayer) and isPlayer
+  local isPlayer = TP.IsPlayerUnit(unit)
   -- "Niveau 90" / "niveau ??" (insensible a la casse)
   local lv = type(LEVEL) == "string" and LEVEL:lower() or "level"
   local a = plain:lower():find(lv, 1, true)
@@ -1879,6 +1921,11 @@ function TP.FindUnit(tt, data)
       if not guid or Sec(g) or g == guid then return "mouseover" end
     end
   end
+  -- Cadre de groupe sans jeton lisible : unite retrouvee par le GUID des donnees
+  if guid and UnitTokenFromGUID then
+    local okT, u = pcall(UnitTokenFromGUID, guid)
+    if okT and type(u) == "string" and not Sec(u) and u ~= "" then return u end
+  end
 end
 
 local function ReadUnit(tt, data)
@@ -1889,18 +1936,15 @@ local function ReadUnit(tt, data)
   local st = { first = true, noUnit = not unit }
   local id
   if unit then
-    -- Joueur ou non : UnitIsPlayer, sinon le GUID ; inconnu (secret) = nil
-    local ip = UnitIsPlayer(unit)
-    if not Sec(ip) then st.isPlayer = ip and true or false
-    else
-      local g = UnitGUID(unit)
-      if type(g) == "string" and not Sec(g) then st.isPlayer = g:find("^Player%-") ~= nil end
+    st.isPlayer = TP.IsPlayerUnit(unit)
+    if st.isPlayer then
+      id = PlayerIdentity(unit)
+      st.grouped, st.zone, st.map = TP.GroupLocation(unit)
     end
-    if st.isPlayer then id = PlayerIdentity(unit) end
   end
   if unit and GetGuildInfo then
     local g = GetGuildInfo(unit)
-    if not Sec(g) and type(g) == "string" and g ~= "" then st.gName = g end
+    if not Sec(g) and type(g) == "string" and g ~= "" then st.gName, st.hasGuild = g, true end
   end
   local i = 0
   for _, x in ipairs(lines) do
@@ -1926,11 +1970,16 @@ local function ReadUnit(tt, data)
       elseif line.el == "guild" and id then parts = SplitGuild(line, id)
       elseif line.el == "level" then parts = SplitLevel(unit, line)
       elseif unit and not st.spec and (line.el == "other" or line.el == "extras") then
-        local ip = UnitIsPlayer(unit)
-        if not Sec(ip) and ip then parts = SplitSpec(unit, line); if parts then st.spec = true end end
+        if st.isPlayer then parts = SplitSpec(unit, line); if parts then st.spec = true end end
       end
       for _, l2 in ipairs(parts or { line }) do model.lines[#model.lines + 1] = l2 end
     end
+  end
+  -- Localisation : le jeu ne l'ecrit que si la guilde est inconnue, ajoutee ici dans les autres cas
+  if st.grouped and (st.zone or st.map) then
+    local has
+    for _, ln in ipairs(model.lines) do if ln.el == "location" then has = true; break end end
+    if not has then model.lines[#model.lines + 1] = { el = "location", l = st.zone or st.map, lc = { 1, 1, 1 } } end
   end
   -- Ligne de niveau secrete (ennemis en instance) : niveau repris de l'unite s'il est lisible, la ligne redevient
   -- un vrai champ "Niveau" (encart sous l'icone...)
@@ -2095,7 +2144,7 @@ TP.ELEMENTS = {
     "setItem", "setBonus", "crafter", "hint", "flavor", "other", "require", "known", "transmog", "eqSets", "delta", "extras",
     "durability", "price", "auction", "count", "catalyst", "id" },
   spell = { "name", "rank", "school", "macro", "cost", "range", "cast", "cooldown", "desc", "time", "require", "other", "extras", "id" },
-  unit = { "name", "realm", "status", "title", "guild", "guildRank", "owner", "level", "race", "spec", "class", "ctype", "faction", "health",
+  unit = { "name", "realm", "status", "title", "guild", "guildRank", "location", "owner", "level", "race", "spec", "class", "ctype", "faction", "health",
     "target", "role", "specInfo", "hero", "ilvlInfo", "mplus", "mount", "quest", "other", "extras", "id" },
   -- Collection : jouets (champs d'objet), montures (champs de sort), mascottes (cage : BattlePetTooltip, TP.PetModel)
   toy = { "name", "quality", "binding", "unique", "itemType", "use", "itemCd", "duration", "hint", "flavor", "require",
@@ -2158,6 +2207,9 @@ local DEFAULTS = {
   { k = "unit", el = "realm",    after = { "name" }, size = 10, color = { 0.62, 0.62, 0.62 }, sameLine = true },
   { k = "unit", el = "title",    after = { "faction", "status", "realm", "name" } },
   { k = "unit", el = "guildRank", after = { "guild" }, copy = "guild", sameLine = true },
+  -- Membres du groupe : localisation, sur sa propre ligne (style de la guilde, visible meme si la guilde est masquee)
+  { k = "unit", el = "location", after = { "guildRank", "guild", "name" }, copy = "guild",
+    clear = { "hidden", "color", "inCols", "badge", "badgeRight" } },
   { k = "unit", el = "race",     after = { "level" }, sameLine = true },
   { k = "unit", el = "spec",     after = { "race", "level" } },
   { k = "unit", el = "class",    after = { "spec" }, sameLine = true },
@@ -5677,6 +5729,9 @@ local function PreviewUnit(full)
       if ln.el == "guild" then table.insert(ls0, k + 1, { el = "guildRank", l = gRank, lc = GREY }); break end
     end
   end
+  local zone = GetRealZoneText and GetRealZoneText()
+  if type(zone) ~= "string" or Sec(zone) or zone == "" then zone = L["TTD_EL_LOCATION"] end
+  ls0[#ls0 + 1] = { el = "location", l = zone, lc = { 1, 1, 1 } }
   AddOurs(model, "target", L["TOOLTIP_TARGET"], L["TOOLTIP_TARGET_YOU"])
   model.lines[#model.lines].rc = { 1, 0.25, 0.25 }
   local spec = ns.GetSpecialization and ns.GetSpecialization()
@@ -5741,9 +5796,9 @@ TP.SUBTYPES = {
       "require" }) },
   },
   unit = {
-    { key = "pvp", label = "TTD_SUB_PVP", els = With({ "realm", "status", "title", "guild", "guildRank", "level", "race", "spec", "class", "faction",
+    { key = "pvp", label = "TTD_SUB_PVP", els = With({ "realm", "status", "title", "guild", "guildRank", "location", "level", "race", "spec", "class", "faction",
       "health", "target", "role", "specInfo", "hero", "ilvlInfo", "mount" }) },
-    { key = "pve", label = "TTD_SUB_PVE", els = With({ "realm", "status", "title", "guild", "guildRank", "level", "race", "spec", "class", "health",
+    { key = "pve", label = "TTD_SUB_PVE", els = With({ "realm", "status", "title", "guild", "guildRank", "location", "level", "race", "spec", "class", "health",
       "target", "role", "specInfo", "hero", "ilvlInfo", "mplus", "mount" }) },
     { key = "npc", label = "TTD_SUB_NPC", els = With({ "guild", "owner", "level", "ctype", "health", "target", "quest" }) },
   },

@@ -605,6 +605,7 @@ local function StyleNative(btn, id)
     local cancel = not isDebuff and grp.rightClickCancel ~= false
     if btn._aishMouseKey ~= tostring(grp.showTooltips) .. tostring(cancel) then done = false end
   end
+  btn._aishRefused = not done or nil
   return done
 end
 
@@ -1063,8 +1064,9 @@ function PA.Create()
       for id, st in pairs(S) do
         if st.deferred and not st.dead then
           st.deferred = nil
+          -- Seulement les boutons refuses : tout le pool etait refait a chaque sortie de combat
           for _, btn in ipairs(st.pool) do
-            if StyleNative(btn, id) == false then st.deferred = true end
+            if btn._aishRefused and StyleNative(btn, id) == false then st.deferred = true end
           end
         end
       end

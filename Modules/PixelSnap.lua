@@ -114,15 +114,63 @@ local TARGETS = {
 }
 
 local pending, queued = false, false
+local function SnapTarget(t)
+  local ok, roots = pcall(t.roots)
+  if ok and roots then
+    for _, f in pairs(roots) do pcall(SnapTree, f, 0, t.skipScaled) end
+  end
+end
 function PixelSnap.SnapAll()
   pending = false
   if InCombatLockdown() then queued = true; return end
-  for _, t in ipairs(TARGETS) do
-    local ok, roots = pcall(t.roots)
-    if ok and roots then
-      for _, f in pairs(roots) do pcall(SnapTree, f, 0, t.skipScaled) end
-    end
+  for _, t in ipairs(TARGETS) do SnapTarget(t) end
+end
+
+-- Demandes ciblees : seulement le module remis en page (dirtyMods) ou le cadre affiche (dirtyFrames). Recaler toute
+-- l'interface des qu'un cadre s'affichait en combat figeait l'image a chaque sortie de combat.
+local dirtyMods, dirtyFrames = {}, {}
+local modsPending, framesPending = false, false
+local function FlushMods()
+  modsPending = false
+  if InCombatLockdown() then return end   -- repris au PLAYER_REGEN_ENABLED
+  local list = dirtyMods
+  dirtyMods = {}   -- le recalage peut relancer une demande pendant le parcours
+  for t in pairs(list) do SnapTarget(t) end
+end
+local function RequestMod(t)
+  dirtyMods[t] = true
+  if modsPending then return end
+  modsPending = true
+  C_Timer.After(0, FlushMods)
+end
+-- Un cadre par image
+local function FlushFrames()
+  framesPending = false
+  if InCombatLockdown() then return end   -- repris au PLAYER_REGEN_ENABLED
+  local f, t = next(dirtyFrames)
+  if not f then return end
+  dirtyFrames[f] = nil
+  pcall(SnapTree, f, 0, t.skipScaled)
+  if next(dirtyFrames) then
+    framesPending = true
+    C_Timer.After(0, FlushFrames)
   end
+end
+local function RequestFrame(f, t)
+  dirtyFrames[f] = t
+  if framesPending then return end
+  framesPending = true
+  C_Timer.After(0, FlushFrames)
+end
+-- Sortie de combat : tout passe par la file, un cadre par image
+local function ResumeAfterCombat()
+  for t in pairs(dirtyMods) do
+    dirtyMods[t] = nil
+    local ok, roots = pcall(t.roots)
+    if ok and roots then for _, f in pairs(roots) do RequestFrame(f, t) end end
+  end
+  local f, t = next(dirtyFrames)
+  if f then RequestFrame(f, t) end
 end
 
 -- Regroupe les demandes (plusieurs reglages appliques dans la meme frame)
@@ -139,7 +187,7 @@ local function HookAll()
     local mod = M(t.mod)
     if mod and not hookedMods[t.mod] then
       for _, fn in ipairs(t.fns or { "ApplySettings" }) do
-        if type(mod[fn]) == "function" then hooksecurefunc(mod, fn, PixelSnap.Request) end
+        if type(mod[fn]) == "function" then hooksecurefunc(mod, fn, function() RequestMod(t) end) end
       end
       hookedMods[t.mod] = true
     end
@@ -148,7 +196,7 @@ local function HookAll()
       for _, f in pairs(roots) do
         if f and f.HookScript and not hookedFrames[f] then
           hookedFrames[f] = true
-          f:HookScript("OnShow", PixelSnap.Request)
+          f:HookScript("OnShow", function(self) RequestFrame(self, t) end)
         end
       end
     end
@@ -163,6 +211,7 @@ ev:RegisterEvent("DISPLAY_SIZE_CHANGED")
 ev:SetScript("OnEvent", function(_, event)
   if event == "PLAYER_REGEN_ENABLED" then
     if queued then queued = false; PixelSnap.Request() end
+    ResumeAfterCombat()
     return
   end
   -- Cadres crees au login : on attend qu'ils existent et soient places

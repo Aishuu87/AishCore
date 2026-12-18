@@ -208,6 +208,10 @@ appliquée en un clic, puis modifiable. Export / import en chaîne pour les part
   l'unité n'est sûrement pas un joueur (`UnitIsPlayer`, sinon GUID `Player-`) : la ligne « Spé Classe » d'un joueur
   ne passe plus pour la guilde.
 
+- Membres du groupe : `location` (`TP.GroupLocation` : zone de `GetRaidRosterInfo`, sinon carte de l'unité). Le jeu n'écrit
+  la zone que si la guilde est inconnue (membre éloigné, 2e ligne sans type) : cette ligne devient `location`, sinon le
+  champ est ajouté. `TP.IsPlayerUnit` : joueur reconnu au GUID quand `UnitIsPlayer` échoue.
+
 ## Comparaisons (Maj) et étiquette « Actuellement équipé »
 
 - Placement des comparaisons (`Place`) : côté et voisin lus dans l'ancrage de Blizzard (`GetPoint` : "TOPRIGHT" sur

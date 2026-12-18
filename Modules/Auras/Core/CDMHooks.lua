@@ -610,18 +610,18 @@ local function AutoDiscoverSpell(spellID, name, unit, frame, linkedSpellIDs)
         if hasLinks then
             -- Conserve les variantes liees par ns.LinkAuraVariant absentes de la liste CDM.
             local old, merged, seen = spells[spellID].linkedSpellIDs, {}, {}
-            for _, l in ipairs(linkedSpellIDs) do merged[#merged + 1] = l; seen[l] = true end
+            for _, l in ipairs(linkedSpellIDs) do
+                if not seen[l] then merged[#merged + 1] = l; seen[l] = true end
+            end
             if type(old) == "table" then
                 for _, l in ipairs(old) do
                     if not seen[l] then merged[#merged + 1] = l; seen[l] = true end
                 end
             end
             -- Appele a chaque mise a jour de case CDM : ne signale un rebuild (cf. Events.lua,
-            -- PLAYER_REGEN_ENABLED) que si la liste a vraiment change
+            -- PLAYER_REGEN_ENABLED) que si la liste a vraiment change. Ordre ignore : deux cases CDM du meme
+            -- sort aux listes ordonnees differemment demandaient un rebuild a chaque combat.
             local changed = type(old) ~= "table" or #old ~= #merged
-            if not changed then
-                for i = 1, #merged do if old[i] ~= merged[i] then changed = true; break end end
-            end
             if changed then
                 spells[spellID].linkedSpellIDs = merged
                 ns._auraVariantsDirty = true

@@ -278,7 +278,8 @@ function ns.BuildWhitelist()
     -- capacite du joueur, jamais.
     local nameGroups = {}
     for id, info in pairs(spells) do
-        if info.name and not info._invalid then
+        -- Auras a scinder : jamais regroupees (sinon CDMHooks.lua les separe a nouveau et redemande un rebuild sans fin)
+        if info.name and not info._invalid and not (ns.SPLIT_LINKED_SPELLS and ns.SPLIT_LINKED_SPELLS[id]) then
             local key = info.name .. "\0" .. HomonymFamily(info.source)
             local g = nameGroups[key]
             if not g then g = {}; nameGroups[key] = g end
