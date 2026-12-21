@@ -1024,9 +1024,11 @@ local function LayoutBar(key, light)
       if not def.kind then
         -- Bouton masque par Blizzard (nombre d'icones de l'Edit Mode) : rendu a la barre
         if b:GetAttribute("statehidden") then b:SetAttributeNoHandler("statehidden", nil) end
+        -- Show et attribut en securise : leur OnShow / OnAttributeChanged relit l'action (self.action), qui serait
+        -- sinon taintee (recharges secretes refusees ensuite : "SetCooldown ... untainted execution")
         local action = b.action
-        if action and not IsSecret(action) and HasAction(action) then b:Show() end
-        AB.ApplyFlyoutDir(b, key)
+        local show = action and not IsSecret(action) and HasAction(action) and not b:IsShown()
+        AB.ApplyFlyoutDir(b, key, f, i, show)
       end
     else
       b:SetParent(hidden)
@@ -1089,6 +1091,7 @@ LayoutAll = function(light)
   pendingLayout = false
   if not light then pendingFull = false end
   for _, def in ipairs(AB.BARS) do LayoutBar(def.key, light) end
+  AB.FreeVehicleLeave()
   if AB.ApplyPagingBinds then AB.ApplyPagingBinds() end
   if AB.UpdateMovers then AB.UpdateMovers() end
 end
@@ -1280,6 +1283,18 @@ local function HideBlizzard()
   end
 end
 
+-- Bouton de sortie de vehicule / taxi : enfant de la barre principale de Blizzard (opacite 0), il devenait invisible.
+-- Rattache a UIParent ; affichage et position restent geres par Blizzard. Deja deplace par un autre addon : laisse.
+function AB.FreeVehicleLeave()
+  local b = _G.MainMenuBarVehicleLeaveButton
+  if not b or InCombatLockdown() then return end
+  local p = b:GetParent()
+  while p do
+    if blizzHidden[p] then b:SetParent(UIParent); return end
+    p = p:GetParent()
+  end
+end
+
 -- Premiere reprise : positions, nombre d'icones et taille releves sur les barres Blizzard (meme ecran qu'avant)
 local function Capture()
   local db = AB.DB()
@@ -1340,15 +1355,21 @@ function AB.FlyoutDir(key)
   return AB.FLY_DIRS[d] and d or "UP"
 end
 -- Sorts a tiroir (pistage, auras...) : attribut lu par le SpellFlyout securise et par la fleche du bouton.
--- Hors combat seulement (LayoutBar).
-function AB.ApplyFlyoutDir(b, key)
+-- Hors combat seulement (LayoutBar). Pose dans le snippet securise de la barre (btns[i]) : un SetAttribute depuis
+-- notre code lancerait OnAttributeChanged (UpdateFlyout + UpdateAction) en taint. Ce handler met aussi la fleche a jour.
+function AB.ApplyFlyoutDir(b, key, f, i, show)
   local d = AB.FlyoutDir(key)
-  if b:GetAttribute("flyoutDirection") == d then return end
-  if not b.GetPopupDirection then
+  local set = b:GetAttribute("flyoutDirection") ~= d
+  if not (set or show) then return end
+  if not b.GetPopupDirection then   -- anciens clients seulement (Retail : FlyoutButtonMixin)
     b.GetPopupDirection = function(self) return self:GetAttribute("flyoutDirection") or "UP" end
   end
-  b:SetAttribute("flyoutDirection", d)
-  if b.UpdateFlyout then pcall(b.UpdateFlyout, b) end
+  f:Execute(([[
+    local b = btns[%d]
+    if not b then return end
+    if %s then b:SetAttribute("flyoutDirection", %q) end
+    if %s then b:Show() end
+  ]]):format(i, tostring(set), d, tostring(show and true or false)))
 end
 local flyAnims = setmetatable({}, { __mode = "k" })
 local function FlyAnim(b)
@@ -1537,6 +1558,7 @@ function AB.Adopt()
   pendingAdopt = false
   if not AB.DB()._captured then Capture() end
   HideBlizzard()
+  AB.FreeVehicleLeave()
   for _, def in ipairs(AB.BARS) do
     local list = {}
     if def.kind == "totem" then

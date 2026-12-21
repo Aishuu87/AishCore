@@ -1,16 +1,17 @@
 # AishCore
 
-## [v4.9.4](https://github.com/Aishuu87/AishCore/tree/v4.9.4) (2026-12-18)
+## [v4.9.5](https://github.com/Aishuu87/AishCore/tree/v4.9.5) (2026-12-21)
+
+### Chat
+- FIX: The "bubble" icon no longer sometimes shows instead of the first 2 letters of chat tabs.
+- FIX: Lua errors in Battlegrounds and Arenas.
+- FIX: Blizzard tabs can no longer show at the same time as the vertical tab bar.
 
 ### Tooltips
-- Location now shows correctly in unit tooltips, and can be set up separately.
+- FIX: Some tooltips showed bits of code (notably Rituals, powers and some quest rewards).
 
 ### Action Bars
-- FIX: Some activated spells or items stayed completely white while active.
-
-### Fixes
-- FIX: Lua errors when adding a border around the cast bar icon.
-- FIX: Optimized leaving combat and reduced potential slowdowns.
+- FIX: The vehicle exit button is visible again.
 
 ## [v4.9](https://github.com/Aishuu87/AishCore/tree/v4.9) (2026-12-11)
 

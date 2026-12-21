@@ -227,6 +227,8 @@ end
 
 local function HistArrow(self, key)
   if key ~= "UP" and key ~= "DOWN" then return end
+  -- Champ de bataille / arene : coupe (SetText lance le traitement de Blizzard sous taint, /w refuses ensuite)
+  if ns.InPvPInstance() then return end
   -- liste d'autocompletion des noms ouverte : les fleches sont a elle
   local ac = _G.AutoCompleteBox
   if ac and ac:IsShown() and ac.parent == self then return end
@@ -1986,7 +1988,23 @@ end
 
 -- Construction / placement de la barre : hors combat seulement
 function Chat.LayoutVBar()
-  if InCombatLockdown() then vDirty = true; return end
+  if InCombatLockdown() then
+    vDirty = true
+    -- Combat : boutons securises intouchables. Barre a retirer : rendue invisible (alpha) en attendant la fin du
+    -- combat ; barre gardee : onglets de Blizzard du dock recaches (alpha seulement, sans risque)
+    if vbar then
+      if not (On() and Vertical(Cfg())) then
+        vbar:SetAlpha(0)
+        if vbarBg then vbarBg:SetAlpha(0) end
+      else
+        for cf in pairs(vDocked) do
+          local tab = Part(cf, "Tab")
+          if tab and not softTabs[tab] then SetHidden(tab, true); vHiddenTabs[tab] = true end
+        end
+      end
+    end
+    return
+  end
   vDirty = false
   local c = Cfg()
   if not (On() and Vertical(c)) then
@@ -2167,10 +2185,12 @@ local function UpdateVBar(c, sel, show, elapsed)
       local fs = TabText(tab)
       local label = fs and fs:GetText()
       local secret = Secret(label)
-      if secret or label ~= b.label then
+      -- Type relu ici : un onglet de chuchotement tout juste cree n'a pas encore son chatType a la mise en page
+      local kind = TabKind(cf)
+      if secret or label ~= b.label or kind ~= b.kind then
         b.label = (not secret) and label or nil
+        b.kind = kind
         if b.iconStyle then
-          local kind = b.kind
           local ini
           if kind == "bn" then ini = BNInitials(cf)
           elseif kind == "whisper" or kind == "custom" then ini = Initials(label) end
@@ -2410,6 +2430,11 @@ end
 local tick, slowTick = 0, 0
 local watcher = CreateFrame("Frame")
 watcher:SetScript("OnUpdate", function(_, elapsed)
+  -- Module vu coupe un instant (profil en cours de changement...) puis actif : ApplySettings avait tout rendu a
+  -- Blizzard (onglets, police, fond) sans rien reposer ensuite. Habillage refait au retour.
+  local on = On()
+  if on and Chat._wasOn == false then C_Timer.After(0, Chat.ApplySettings) end
+  Chat._wasOn = on
   if not applied then return end
   for f in pairs(hidden) do
     local a = f:GetAlpha()
@@ -3291,7 +3316,9 @@ ev:RegisterEvent("PLAYER_GUILD_UPDATE")
 local zoneGen = 0
 ev:SetScript("OnEvent", function(_, event, a1, a2)
   if event == "PLAYER_REGEN_ENABLED" then
-    if On() then CheckVBar(Cfg()) end
+    -- barre a refaire ou a retirer (module coupe pendant le combat : le surveillant ne passe plus)
+    if vDirty and Chat.LayoutVBar then Chat.LayoutVBar()
+    elseif On() then CheckVBar(Cfg()) end
     return
   end
   if event == "GUILD_ROSTER_UPDATE" or event == "PLAYER_GUILD_UPDATE" then Chat.ScanGuild(); return end

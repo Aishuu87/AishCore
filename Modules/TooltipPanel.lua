@@ -199,7 +199,7 @@ end
 -- Texte
 -------------------------------------------------------------------------------------------------------------------
 local function Plain(s)
-  s = s:gsub("|c[%x ][%x ][%x ][%x ][%x ][%x ][%x ][%x ]", ""):gsub("|cn[^:]*:", ""):gsub("|r", ""):gsub("|T.-|t", "")
+  s = s:gsub("|[cC][%x ][%x ][%x ][%x ][%x ][%x ][%x ][%x ]", ""):gsub("|cn[^:]*:", ""):gsub("|[rR]", ""):gsub("|T.-|t", "")
        :gsub("|A.-|a", ""):gsub("|H.-|h", ""):gsub("|h", ""):gsub("|n", " ")
   return (s:gsub("^%s+", ""):gsub("%s+$", ""))
 end
@@ -517,6 +517,9 @@ local function NativeLines(tt, data, name1)
         if Sec(r) then r = TP.SecretHolder(r, 8); hadSecret = true elseif r == "" then r = nil end
       end
       l = l or ""
+      -- Couleurs en majuscule ("|CFF88aaff", sites rituels) : en minuscule, seule forme reconnue ici
+      l = l:gsub("|C(%x%x%x%x%x%x%x%x)", "|c%1"):gsub("|R", "|r")
+      if r then r = r:gsub("|C(%x%x%x%x%x%x%x%x)", "|c%1"):gsub("|R", "|r") end
       local pl = Plain(l)
       if pl:match("^%s*$") and not r then   -- ligne vide (ou d'espaces : Classic)
         out[#out + 1] = { blank = true }

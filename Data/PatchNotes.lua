@@ -8,6 +8,19 @@ local addonName, ns = ...
 
 ns.PatchNotes = {
   {
+    version = "4.9.5", date = "2026-12-21",
+    lines = {
+      { k = "h", link = { page = "chat" }, t = "Chat", fr = "Tchat" },
+      { k = "li", lvl = 1, link = { page = "chat" }, t = "FIX: The \"bubble\" icon no longer sometimes shows instead of the first 2 letters of chat tabs.", fr = "FIX : L’icone de “bulle” n’apparaîtra plus parfois à la place des 2 premières lettres des onglets de discussion" },
+      { k = "li", lvl = 1, link = { page = "chat" }, t = "FIX: Lua errors in Battlegrounds and Arenas.", fr = "FIX : Erreurs LUA en Champs de bataille et Arènes" },
+      { k = "li", lvl = 1, link = { page = "chat" }, t = "FIX: Blizzard tabs can no longer show at the same time as the vertical tab bar.", fr = "FIX : Les onglets Blizzard ne peuvent plus s’afficher en même temps que la barre d’onglets verticale" },
+      { k = "h", link = { page = "tooltips" }, t = "Tooltips", fr = "Infobulles" },
+      { k = "li", lvl = 1, link = { page = "tooltips" }, t = "FIX: Some tooltips showed bits of code (notably Rituals, powers and some quest rewards).", fr = "FIX : Certaines infobulles s’affichaient avec des morceaux de code (Rituels, pouvoirs et certaines récompenses de quête notamment)" },
+      { k = "h", link = { page = "actionBars" }, t = "Action Bars", fr = "Barres d’action" },
+      { k = "li", lvl = 1, link = { page = "actionBars" }, t = "FIX: The vehicle exit button is visible again.", fr = "FIX : Le bouton de sorti de véhicule est de nouveau visible" },
+    },
+  },
+  {
     version = "4.9.4", date = "2026-12-18",
     lines = {
       { k = "h", link = { page = "tooltips" }, t = "Tooltips", fr = "Infobulles" },

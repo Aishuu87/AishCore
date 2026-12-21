@@ -41,6 +41,9 @@ toucher à leurs événements** (elles tiennent à jour familier et postures). B
 redimensionne un bouton (Edit Mode, nombre d'icônes) déclenche les hooks `SetPoint` / `SetParent` / `SetScale` →
 `QueueLayout`. Boutons au-delà du nombre choisi : reparentés au cadre caché. Désactiver le module demande un /reload.
 
+Bouton de sortie de véhicule (`MainMenuBarVehicleLeaveButton`) : enfant de la barre principale, il héritait de son
+alpha 0 ; rattaché à `UIParent` (`AB.FreeVehicleLeave`), affichage et position laissés à Blizzard.
+
 Première activation (`_captured`) : position, nombre d'icônes, lignes, espacement et taille relevés sur les barres
 Blizzard (`Capture`).
 

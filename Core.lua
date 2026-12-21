@@ -687,6 +687,13 @@ function CallbackRegistry:Trigger(event, ...)
   end
 end
 
+-- Champ de bataille ou arene
+function ns.InPvPInstance()
+  if not IsInInstance then return false end
+  local inInst, kind = IsInInstance()
+  return inInst and (kind == "pvp" or kind == "arena") or false
+end
+
 -- Accesseur config : DB d'abord, sinon Defaults
 function ns.GetCfg(key)
   if ns.DB and ns.DB[key] ~= nil then return ns.DB[key] end

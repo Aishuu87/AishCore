@@ -259,6 +259,7 @@ end
 
 -- /tt message : chuchote a la cible (joueur) ; sans message, ouvre la saisie du chuchotement
 local function SlashTellTarget(msg)
+  if ns.InPvPInstance() then return end   -- champ de bataille / arene : coupe (saisie de Blizzard taintee)
   if not (UnitExists("target") and UnitIsPlayer("target")) then
     return Say(ERR_GENERIC_NO_TARGET or "No target")
   end

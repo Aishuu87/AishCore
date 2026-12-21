@@ -122,6 +122,8 @@ Mesurées par d'autres addons de chat sur 12.x :
 - Recharger après `FCF_OpenNewWindow` : Glass utilise un `SecureActionButtonTemplate` (macro `/reload`) dont le
   PreClick crée l'onglet, même clic ; un popup `ReloadUI()` reste admis (Glass s'en sert aussi).
 - Pas d'ouverture de `ChatConfigFrame` depuis l'addon (sa config serait contaminée).
+- Champ de bataille / arène (`ns.InPvPInstance`) : historique de saisie (flèches, `eb:SetText` → `OnTextChanged`
+  de Blizzard sous taint) et `/tt` (`ChatFrame_SendTell`) coupés, par précaution : `/w` signalés en erreur en BG.
 
 ## Retour arrière
 
